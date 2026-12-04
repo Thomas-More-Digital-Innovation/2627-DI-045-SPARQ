@@ -15,15 +15,15 @@ from typing import Annotated
 
 from argon2 import PasswordHasher
 from argon2.exceptions import VerificationError
-from fastapi import APIRouter, Cookie, HTTPException, Response
-from pydantic import BaseModel, Field, StringConstraints
+from fastapi import APIRouter, Cookie, Depends, HTTPException, Response
+from pydantic import AfterValidator, BaseModel, Field, StringConstraints
 from sqlalchemy import delete, select
 from starlette.concurrency import run_in_threadpool
 from starlette.requests import HTTPConnection, Request
 from starlette.responses import JSONResponse
 from starlette.types import ASGIApp, Receive, Scope, Send
 
-from app.config import LANGUAGES
+from app.config import DEFAULT_LANGUAGE, LANGUAGES
 from app.db import LoginSession, Session, User
 
 COOKIE = "sparq_session"
@@ -34,6 +34,9 @@ COOKIE_SECURE = os.getenv("COOKIE_SECURE", "false").lower() == "true"
 hasher = PasswordHasher()
 # Verified when the email is unknown, so a wrong email takes as long as a wrong password.
 DUMMY_HASH = hasher.hash(secrets.token_hex(16))
+
+
+MIN_PASSWORD = 12
 
 
 def hash_password(password: str) -> str:
@@ -61,12 +64,67 @@ def user_from_token(token: str | None) -> User | None:
         )
 
 
-# --- Routes -------------------------------------------------------------------
+def current_user(sparq_session: str | None = Cookie(None)) -> User:
+    """FastAPI dependency: the logged-in user, else 401."""
+    user = user_from_token(sparq_session)
+    if user is None:
+        raise HTTPException(401, "Not logged in")
+    return user
 
-router = APIRouter(prefix="/auth")
+
+# --- Users ----------------------------------------------------------------------
+
+
+def _known_language(code: str) -> str:
+    if code not in LANGUAGES:
+        raise ValueError(f"must be one of: {', '.join(LANGUAGES)}")
+    return code
 
 
 Name = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=100)]
+LanguageCode = Annotated[str, AfterValidator(_known_language)]
+
+
+class Profile(BaseModel):
+    """What can change about a user after creation (by themselves or an admin)."""
+
+    first_name: Name | None = None
+    last_name: Name | None = None
+    language: LanguageCode | None = None
+
+
+def create_user(email: str, password: str, first_name: str, last_name: str,
+                is_admin: bool = False, language: str = DEFAULT_LANGUAGE) -> User:
+    """Raises ValueError when the input is not valid or the email is taken."""
+    email = email.strip().lower()
+    if "@" not in email or len(email) > 254:
+        raise ValueError("Not a valid email address")
+    if len(password) < MIN_PASSWORD:
+        raise ValueError(f"Password must be at least {MIN_PASSWORD} characters")
+    with Session() as db:
+        if db.scalar(select(User).where(User.email == email)):
+            raise ValueError(f"{email} already exists")
+        user = User(email=email, password_hash=hash_password(password), first_name=first_name,
+                    last_name=last_name, is_admin=is_admin, language=_known_language(language))
+        db.add(user)
+        db.commit()
+        return user
+
+
+def update_user(user_id: int, changes: BaseModel) -> dict:
+    with Session() as db:
+        user = db.get(User, user_id)
+        if user is None:
+            raise HTTPException(404, "User not found")
+        for field, value in changes.model_dump(exclude_none=True).items():
+            setattr(user, field, value)
+        db.commit()
+        return user.public()
+
+
+# --- Routes -------------------------------------------------------------------
+
+router = APIRouter(prefix="/auth")
 
 
 class LoginRequest(BaseModel):
@@ -141,34 +199,14 @@ def logout(response: Response, sparq_session: str | None = Cookie(None)):
 
 
 @router.get("/me")
-def me(sparq_session: str | None = Cookie(None)):
-    user = user_from_token(sparq_session)
-    if user is None:
-        raise HTTPException(401, "Not logged in")
+def me(user: User = Depends(current_user)):
     return user.public()
 
 
-class SettingsRequest(BaseModel):
-    """What users may change about themselves (not email, password or admin)."""
-
-    first_name: Name | None = None
-    last_name: Name | None = None
-    language: str | None = None
-
-
 @router.patch("/me")
-def update_me(body: SettingsRequest, sparq_session: str | None = Cookie(None)):
-    user = user_from_token(sparq_session)
-    if user is None:
-        raise HTTPException(401, "Not logged in")
-    if body.language is not None and body.language not in LANGUAGES:
-        raise HTTPException(422, f"language must be one of: {', '.join(LANGUAGES)}")
-    with Session() as db:
-        user = db.merge(user)
-        for field, value in body.model_dump(exclude_none=True).items():
-            setattr(user, field, value)
-        db.commit()
-        return user.public()
+def update_me(changes: Profile, user: User = Depends(current_user)):
+    """Users change their own name and language (not email, password or admin)."""
+    return update_user(user.id, changes)
 
 
 # --- Guard for everything else ---------------------------------------------------
@@ -179,8 +217,8 @@ MAX_OWNERS = 1000
 
 
 class RequireLogin:
-    """Allows only what Sparq uses: /auth/*, and for a logged-in user /start and the
-    WebRTC offer of a voice session that same user started. Everything else the Pipecat
+    """Allows only what Sparq uses: /auth/*, and for a logged-in user /admin/* (which checks
+    is_admin itself), /start and the WebRTC offer of a voice session that same user started. Everything else the Pipecat
     runner offers (/api/offer, /client, /docs, websockets, ...) is refused.
     The bot gets the user (and their language) from the database, never from the client."""
 
@@ -201,6 +239,8 @@ class RequireLogin:
             return await JSONResponse({"detail": "Not logged in"}, 401)(scope, receive, send)
 
         path, method = scope["path"], scope["method"]
+        if path.startswith("/admin/"):
+            return await self.app(scope, receive, send)
         offer = OFFER.fullmatch(path)
         if path == "/start" and method == "POST":
             send = self._remember_owner(send, user.id)

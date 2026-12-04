@@ -12,7 +12,7 @@ load_dotenv(Path(__file__).parent / ".env", override=True)
 from loguru import logger
 from pipecat.runner.run import app, main
 
-from app.auth import RequireLogin, router
+from app import admin, auth
 from app.bot import bot  # noqa: F401 - the runner looks up `bot` in this module
 from app.config import load_config
 from app.db import init_db
@@ -27,7 +27,8 @@ if __name__ == "__main__":
         sys.exit("PIPECAT_ALLOWED_ORIGINS is empty: list the frontend origins, see .env.example")
     logger.info(f"STT={config.stt.provider} LLM={config.llm.provider} TTS={config.tts.provider}")
     init_db()
-    app.include_router(router)
-    app.add_middleware(RequireLogin)
+    app.include_router(auth.router)
+    app.include_router(admin.router)
+    app.add_middleware(auth.RequireLogin)
     sys.argv[1:1] = ["-t", "webrtc"]  # the only transport this bot supports
     main()

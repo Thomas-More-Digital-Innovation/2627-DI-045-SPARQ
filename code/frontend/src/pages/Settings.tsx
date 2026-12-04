@@ -1,8 +1,9 @@
 import { useState, type FormEvent } from "react";
 import { Link } from "react-router";
 
+import { LanguageSelect } from "../components/LanguageSelect";
 import { ghostButton, input, primaryButton } from "../components/ui";
-import { LANGUAGES, useT, type Language } from "../i18n";
+import { useT, type Language } from "../i18n";
 import { updateMe } from "../lib/api";
 import { useAuth } from "../stores/auth";
 
@@ -54,23 +55,10 @@ export function Settings() {
           <input className={`${input} text-muted`} value={user.email} readOnly disabled />
         </Field>
 
-        <fieldset>
-          <legend className="mb-2 px-1 text-sm font-medium">{t.language}</legend>
-          <div className="grid grid-cols-2 gap-2">
-            {(Object.keys(LANGUAGES) as Language[]).map((code) => (
-              <label
-                key={code}
-                lang={code}
-                className="cursor-pointer rounded-2xl bg-field px-4 py-3.5 transition has-checked:bg-lavender-soft has-checked:ring-2 has-checked:ring-lavender has-focus-visible:ring-2 has-focus-visible:ring-lavender"
-              >
-                <input type="radio" name="language" value={code} defaultChecked={code === user.language}
-                  className="sr-only" />
-                {LANGUAGES[code]}
-              </label>
-            ))}
-          </div>
-          <p className="mt-2 px-1 text-sm text-muted">{t.languageHint}</p>
-        </fieldset>
+        <Field label={t.language}>
+          <LanguageSelect name="language" defaultValue={user.language} className="sm:w-1/2" />
+          <span className="px-1 text-sm text-muted">{t.languageHint}</span>
+        </Field>
 
         <div className="flex items-center gap-4">
           <button className={primaryButton} disabled={status === "saving"}>

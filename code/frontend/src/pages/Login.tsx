@@ -3,13 +3,14 @@ import { useNavigate } from "react-router";
 
 import logo from "../assets/logo-dark.png";
 import { SparqMark } from "../components/SparqMark";
-import { LanguageSwitch } from "../components/LanguageSwitch";
+import { LanguageSelect } from "../components/LanguageSelect";
 import { input, primaryButton } from "../components/ui";
-import { useT } from "../i18n";
+import { useLanguage, useT } from "../i18n";
 import { login } from "../lib/api";
 
 export function Login() {
   const t = useT();
+  const { language, setLanguage } = useLanguage();
   const navigate = useNavigate();
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -39,7 +40,7 @@ export function Login() {
       </div>
 
       <div className="absolute top-4 right-5">
-        <LanguageSwitch />
+        <LanguageSelect value={language} onChange={setLanguage} aria-label={t.header.language} />
       </div>
 
       <div className="relative w-full max-w-sm">

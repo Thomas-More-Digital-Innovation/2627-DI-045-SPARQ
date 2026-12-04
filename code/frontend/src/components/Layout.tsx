@@ -30,6 +30,11 @@ export function Layout() {
           </Link>
           {user && (
             <div className="flex items-center gap-2">
+              {user.is_admin && (
+                <Link to="/manage" className={ghostButton}>
+                  {t.manage.nav}
+                </Link>
+              )}
               <button onClick={signOut} className={ghostButton}>
                 {t.header.logout}
               </button>

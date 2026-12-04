@@ -1,57 +1,83 @@
-import { texts } from "../i18n";
+import { texts, type Language } from "../i18n";
 import { useAuth, type User } from "../stores/auth";
 
-async function post(path: string, body?: unknown, method = "POST") {
-  return fetch(path, {
+/** A failed request; status 0 means the backend could not be reached. */
+export class ApiError extends Error {
+  status: number;
+  constructor(status: number) {
+    super(`Request failed (${status})`);
+    this.status = status;
+  }
+}
+
+/** JSON in, JSON out. Throws ApiError. */
+async function send<T>(method: string, path: string, body?: unknown): Promise<T> {
+  const res = await fetch(path, {
     method,
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify(body ?? {}),
+    headers: body === undefined ? undefined : { "Content-Type": "application/json" },
+    body: body === undefined ? undefined : JSON.stringify(body),
+  }).catch(() => {
+    throw new ApiError(0);
   });
+  if (!res.ok) throw new ApiError(res.status);
+  return (res.status === 204 ? undefined : await res.json()) as T;
 }
 
 /** The current user, or null when not logged in (or the backend is down). Also fills the store. */
 export async function fetchMe(): Promise<User | null> {
-  let user: User | null = null;
-  try {
-    const res = await fetch("/auth/me");
-    if (res.ok) user = (await res.json()) as User;
-  } catch {
-    // Network error: treat as logged out; the login page says what is wrong.
-  }
+  const user = await send<User>("GET", "/auth/me").catch(() => null);
   useAuth.getState().setUser(user);
   return user;
 }
 
 export async function login(email: string, password: string): Promise<User> {
   const t = texts().login;
-  const res = await post("/auth/login", { email, password }).catch(() => {
-    throw new Error(t.unreachable);
-  });
-  if (!res.ok) {
+  try {
+    const user = await send<User>("POST", "/auth/login", { email, password });
+    useAuth.getState().setUser(user);
+    return user;
+  } catch (e) {
     // By status, not the server's message: that one is always English.
-    throw new Error({ 401: t.wrong, 422: t.wrong, 429: t.tooMany }[res.status] ?? t.unreachable);
+    const status = e instanceof ApiError ? e.status : 0;
+    throw new Error({ 401: t.wrong, 422: t.wrong, 429: t.tooMany }[status] ?? t.unreachable, { cause: e });
   }
-  const user = (await res.json()) as User;
-  useAuth.getState().setUser(user);
-  return user;
-}
-
-export type Settings = Partial<Pick<User, "first_name" | "last_name" | "language">>;
-
-/** Saves the user's own settings; returns (and stores) the updated user. */
-export async function updateMe(settings: Settings): Promise<User> {
-  const res = await post("/auth/me", settings, "PATCH");
-  if (!res.ok) throw new Error(String(res.status));
-  const user = (await res.json()) as User;
-  useAuth.getState().setUser(user);
-  return user;
 }
 
 /** Ends the session on the server; clears the local user even if that fails. */
 export async function logout() {
   try {
-    await post("/auth/logout");
+    await send("POST", "/auth/logout");
   } finally {
     useAuth.getState().setUser(null);
   }
+}
+
+export interface Profile {
+  first_name?: string;
+  last_name?: string;
+  language?: Language;
+}
+
+/** Saves the user's own name and language; returns (and stores) the updated user. */
+export async function updateMe(changes: Profile): Promise<User> {
+  const user = await send<User>("PATCH", "/auth/me", changes);
+  useAuth.getState().setUser(user);
+  return user;
+}
+
+// --- Admin -----------------------------------------------------------------------
+
+export type ManagedUser = User & { id: number };
+export type NewUser = Required<Profile> & { email: string; password: string; is_admin: boolean };
+
+export const listUsers = () => send<ManagedUser[]>("GET", "/admin/users");
+export const createUser = (user: NewUser) => send<ManagedUser>("POST", "/admin/users", user);
+
+export const deleteUser = (id: number) => send<void>("DELETE", `/admin/users/${id}`);
+
+export async function changeUser(id: number, changes: Profile & { is_admin?: boolean }): Promise<ManagedUser> {
+  const changed = await send<ManagedUser>("PATCH", `/admin/users/${id}`, changes);
+  // An admin changing themselves: the app follows (e.g. their language).
+  if (changed.email === useAuth.getState().user?.email) useAuth.getState().setUser(changed);
+  return changed;
 }
