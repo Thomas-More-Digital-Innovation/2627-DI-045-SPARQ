@@ -1,6 +1,6 @@
 FROM python:3.12-slim
 
-RUN useradd --create-home app && install -d -o app -g app /home/app/.cache
+RUN useradd --create-home app
 WORKDIR /app
 
 COPY requirements.txt .

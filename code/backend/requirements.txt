@@ -1,1 +1,9 @@
-pipecat-ai[anthropic,cartesia,deepgram,elevenlabs,google,groq,ollama,openai,piper,runner,silero,webrtc,whisper]==1.17.0
+# piper: PiperHttpTTSService imports the piper package even when it only calls the HTTP server
+pipecat-ai[anthropic,cartesia,deepgram,elevenlabs,google,groq,ollama,openai,piper,runner,silero,webrtc]==1.17.0
+sqlalchemy==2.1.9
+psycopg[binary]==3.3.9
+argon2-cffi==25.1.0
+# Pinned: opentelemetry 1.46 breaks fastapi's telemetry (TypeError in get_logger)
+fastapi==0.165.0
+opentelemetry-api==1.45.3
+opentelemetry-sdk==1.45.3

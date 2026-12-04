@@ -1,0 +1,37 @@
+@import "@fontsource-variable/instrument-sans";
+@import "tailwindcss";
+
+/* Sparq: calm and airy. Lots of white, soft tints of the four brand colours. */
+@theme {
+  --color-canvas: #fcfbf9;
+  --color-ink: #1d1b22;
+  --color-muted: #8a8693;
+  --color-line: #eeebf2;
+  --color-field: #f5f3f7;
+
+  --color-ember: #ffb020;
+  --color-flame: #ff8a00;
+  --color-teal: #3fb8a4;
+  --color-lavender: #b9b4e0;
+
+  --color-ember-soft: #fff5e3;
+  --color-teal-soft: #e8f6f3;
+  --color-lavender-soft: #f2f1fa;
+
+  --font-sans: "Instrument Sans Variable", system-ui, sans-serif;
+
+  --animate-spin-slow: spin 3s linear infinite;
+  --animate-breathe: breathe 1.4s ease-in-out infinite;
+  @keyframes breathe {
+    50% { opacity: 0.35; }
+  }
+}
+
+@layer base {
+  html {
+    @apply bg-canvas font-sans text-ink antialiased;
+  }
+  ::selection {
+    @apply bg-lavender-soft;
+  }
+}

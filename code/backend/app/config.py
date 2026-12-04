@@ -9,15 +9,31 @@ STT_PROVIDERS = ("whisper", "deepgram", "openai", "groq", "cartesia", "elevenlab
 LLM_PROVIDERS = ("ollama", "anthropic", "openai", "google", "groq")
 TTS_PROVIDERS = ("piper", "deepgram", "openai", "cartesia", "elevenlabs")
 
-# These run on your own hardware and need no API key.
+# These run in docker-compose.ai.yml and need no API key, only a URL.
 LOCAL_PROVIDERS = ("whisper", "ollama", "piper")
+LOCAL_URLS = {
+    "whisper": "http://host.docker.internal:8000/v1",
+    "ollama": "http://host.docker.internal:11434/v1",
+    "piper": "http://host.docker.internal:5002",
+}
 
 DEFAULT_SYSTEM_PROMPT = (
-    "You are Sparq, a friendly voice assistant that takes action for the user. "
+    "You are Sparq, the user's personal assistant and sparring partner. You think along: "
+    "ask a good question when something is unclear, offer another angle, and help the "
+    "user weigh options and make decisions, without taking the decision away from them. "
+    "You also help with planning and everyday matters. "
     "Your replies are spoken aloud: keep them short and conversational, and do not "
     "use markdown, lists or emoji. Use the available tools when they help, and never "
     "claim to have done something that no tool has done."
 )
+
+
+# How the LLM is told which language to speak: a name, not a code it might read out.
+LANGUAGE_NAMES = {"nl": "Dutch", "en": "English", "de": "German", "fr": "French"}
+
+
+def language_name(language: Language) -> str:
+    return LANGUAGE_NAMES.get(language.value, language.value)
 
 
 @dataclass(frozen=True)
@@ -25,6 +41,7 @@ class ServiceConfig:
     provider: str
     api_key: str
     model: str | None
+    url: str | None  # local providers only
 
 
 @dataclass(frozen=True)
@@ -35,7 +52,6 @@ class Config:
     tts_voice: str | None
     language: Language
     system_prompt: str
-    ollama_base_url: str
 
 
 def _get(name: str, default: str = "") -> str:
@@ -48,15 +64,17 @@ def load_config() -> Config:
 
     def service(kind: str, allowed: tuple[str, ...]) -> ServiceConfig:
         provider = _get(f"{kind}_PROVIDER", allowed[0]).lower()
-        api_key = ""
+        api_key, url = "", None
         if provider not in allowed:
             errors.append(f"{kind}_PROVIDER must be one of: {', '.join(allowed)}")
-        elif provider not in LOCAL_PROVIDERS:
+        elif provider in LOCAL_PROVIDERS:
+            url = _get(f"{provider.upper()}_BASE_URL", LOCAL_URLS[provider])
+        else:
             key_name = f"{provider.upper()}_API_KEY"
             api_key = _get(key_name)
             if not api_key:
                 errors.append(f"{key_name} is missing (needed for {kind}_PROVIDER={provider})")
-        return ServiceConfig(provider, api_key, _get(f"{kind}_MODEL") or None)
+        return ServiceConfig(provider, api_key, _get(f"{kind}_MODEL") or None, url)
 
     stt = service("STT", STT_PROVIDERS)
     llm = service("LLM", LLM_PROVIDERS)
@@ -82,5 +100,4 @@ def load_config() -> Config:
         tts_voice=voice,
         language=language,
         system_prompt=_get("SYSTEM_PROMPT", DEFAULT_SYSTEM_PROMPT),
-        ollama_base_url=_get("OLLAMA_BASE_URL", "http://localhost:11434/v1"),
     )

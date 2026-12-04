@@ -1,5 +1,6 @@
 """The voice pipeline: microphone -> STT -> LLM (with tools) -> TTS -> speaker."""
 
+import aiohttp
 from loguru import logger
 from pipecat.audio.vad.silero import SileroVADAnalyzer
 from pipecat.frames.frames import LLMRunFrame
@@ -15,12 +16,14 @@ from pipecat.runner.utils import create_transport
 from pipecat.transports.base_transport import BaseTransport, TransportParams
 from pipecat.workers.runner import WorkerRunner
 
-from app.config import LOCAL_PROVIDERS, Config, load_config
+from app.config import Config, language_name, load_config
 from app.services import create_llm, create_stt, create_tts
 from app.tools import TOOLS
 
 
-def build_worker(transport: BaseTransport, config: Config) -> tuple[PipelineWorker, LLMContext]:
+def build_worker(
+    transport: BaseTransport, config: Config, http: aiohttp.ClientSession
+) -> tuple[PipelineWorker, LLMContext]:
     """Assemble the voice pipeline for one session."""
     context = LLMContext(tools=TOOLS)
     user_aggregator, assistant_aggregator = LLMContextAggregatorPair(
@@ -33,7 +36,7 @@ def build_worker(transport: BaseTransport, config: Config) -> tuple[PipelineWork
             create_stt(config),
             user_aggregator,
             create_llm(config),
-            create_tts(config),
+            create_tts(config, http),
             transport.output(),
             assistant_aggregator,
         ]
@@ -45,32 +48,39 @@ def build_worker(transport: BaseTransport, config: Config) -> tuple[PipelineWork
     return worker, context
 
 
-def preload_local_models(config: Config):
-    """Download local models at startup, so the first session does not wait for them."""
-    if config.stt.provider in LOCAL_PROVIDERS:
-        logger.info("Preparing the local STT model")
-        create_stt(config)
-    if config.tts.provider in LOCAL_PROVIDERS:
-        logger.info("Preparing the local TTS voice")
-        create_tts(config)
+def first_name(body) -> str:
+    """The logged-in user's first name, added to the session by app.auth (from the database)."""
+    user = body.get("user") if isinstance(body, dict) else None
+    name = user.get("first_name") if isinstance(user, dict) else None
+    return " ".join(name.split())[:50] if isinstance(name, str) else ""
 
 
 async def bot(runner_args: RunnerArguments):
     """Called by the Pipecat runner for every new session."""
+    async with aiohttp.ClientSession() as http:
+        await run_session(runner_args, http)
+
+
+async def run_session(runner_args: RunnerArguments, http: aiohttp.ClientSession):
     config = load_config()
     transport = await create_transport(
         runner_args,
         {"webrtc": lambda: TransportParams(audio_in_enabled=True, audio_out_enabled=True)},
     )
-    worker, context = build_worker(transport, config)
+    worker, context = build_worker(transport, config, http)
     runner = WorkerRunner(handle_sigint=runner_args.handle_sigint)
     await runner.add_workers(worker)
 
+    greeting = (
+        "Greet the user warmly in one short sentence and ask what they would like to think "
+        f"through. Speak {language_name(config.language)}."
+    )
+    if name := first_name(runner_args.body):
+        greeting += f" The user's first name is {name}."
+
     @worker.rtvi.event_handler("on_client_ready")
     async def on_client_ready(rtvi):
-        context.add_message(
-            {"role": "developer", "content": "Greet the user and briefly introduce yourself."}
-        )
+        context.add_message({"role": "developer", "content": greeting})
         await worker.queue_frames([LLMRunFrame()])
 
     @transport.event_handler("on_client_disconnected")

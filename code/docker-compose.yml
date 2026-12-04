@@ -1,26 +1,40 @@
-# Base: backend (+ TURN for audio). Providers and keys come from backend/.env.
-#   docker compose up --build   ->  http://localhost:7860
-# All ports are bound to 127.0.0.1: reachable from this machine only.
+# Frontend + backend (+ database, + TURN for audio). Providers and keys: backend/.env.
+#   docker compose up --build   ->  http://localhost:3000
+# For local AI, also run docker-compose.ai.yml.
+# Ports are bound to 127.0.0.1: reachable from this machine only.
 name: sparq
 
 services:
+  frontend:
+    restart: unless-stopped
+    build: ./frontend
+    ports: ["127.0.0.1:3000:8080"]
+    depends_on: [backend]
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+
   backend:
+    restart: unless-stopped
     build: ./backend
     env_file: ./backend/.env
     environment:
       TZ: Europe/Amsterdam
+      DATABASE_URL: postgresql+psycopg://sparq:sparq@db:5432/sparq
       # Browser audio is relayed by the turn service below (same network namespace).
       PIPECAT_ICE_SERVERS: '{"urls": "turn:127.0.0.1:3478", "username": "sparq", "credential": "sparq-local"}'
     ports:
-      - "127.0.0.1:7860:7860"     # web + API
+      - "127.0.0.1:7860:7860"     # API
       - "127.0.0.1:3478:3478/udp" # TURN
       - "127.0.0.1:3478:3478/tcp" # TURN
-    volumes:
-      - models:/home/app/.cache   # Whisper / Piper models
+    extra_hosts:
+      - "host.docker.internal:host-gateway" # reach docker-compose.ai.yml on Linux too
+    depends_on:
+      db: { condition: service_healthy }
     cap_drop: [ALL]
     security_opt: ["no-new-privileges:true"]
 
   turn:
+    restart: unless-stopped
     image: coturn/coturn:4.6-alpine
     network_mode: service:backend
     # Fixed credential: fine only while port 3478 stays on 127.0.0.1.
@@ -29,6 +43,20 @@ services:
       --user=sparq:sparq-local --no-tls --no-dtls --no-cli --no-tcp-relay
     security_opt: ["no-new-privileges:true"]
 
+  db:
+    restart: unless-stopped
+    image: postgres:17-alpine
+    # Not published: only the backend can reach it, so a fixed local password is acceptable.
+    environment:
+      POSTGRES_USER: sparq
+      POSTGRES_PASSWORD: sparq
+      POSTGRES_DB: sparq
+    volumes: [db:/var/lib/postgresql/data]
+    healthcheck:
+      test: ["CMD", "pg_isready", "-U", "sparq"]
+      interval: 3s
+      retries: 20
+    security_opt: ["no-new-privileges:true"]
+
 volumes:
-  models:
-    name: sparq-models # shared with docker-compose.local-ai.yml
+  db:

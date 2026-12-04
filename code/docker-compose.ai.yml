@@ -1,0 +1,63 @@
+# Local AI: LLM (Ollama), STT (Speaches / faster-whisper) and TTS (Piper). No API keys.
+#   docker compose -f docker-compose.ai.yml up --build
+# Run next to docker-compose.yml with LLM/STT/TTS_PROVIDER=ollama/whisper/piper in backend/.env.
+# The first start downloads a few GB of models; they are kept in volumes.
+# Ports are bound to 127.0.0.1; the backend container reaches them via host.docker.internal.
+name: sparq-ai
+
+services:
+  llm:
+    restart: unless-stopped
+    image: ollama/ollama:latest
+    ports: ["127.0.0.1:11434:11434"]
+    volumes: [ollama:/root/.ollama]
+    healthcheck:
+      test: ["CMD", "ollama", "list"]
+      interval: 5s
+      retries: 12
+    security_opt: ["no-new-privileges:true"]
+
+  # Downloads the model once, then exits. Keep in sync with LLM_MODEL (default qwen2.5:3b).
+  llm-pull:
+    image: ollama/ollama:latest
+    environment:
+      OLLAMA_HOST: http://llm:11434
+    command: ["pull", "qwen2.5:3b"]
+    depends_on:
+      llm: { condition: service_healthy }
+    security_opt: ["no-new-privileges:true"]
+
+  stt:
+    restart: unless-stopped
+    image: ghcr.io/speaches-ai/speaches:latest-cpu
+    ports: ["127.0.0.1:8000:8000"]
+    volumes: [speaches:/home/ubuntu/.cache/huggingface/hub]
+    healthcheck:
+      test: ["CMD", "curl", "--fail", "http://localhost:8000/health"]
+      interval: 5s
+      retries: 24
+    security_opt: ["no-new-privileges:true"]
+
+  # Downloads the Whisper model once (skipped when present), then exits.
+  # Keep in sync with STT_MODEL (default Systran/faster-whisper-small).
+  stt-pull:
+    image: curlimages/curl:latest
+    command: ["--fail", "--max-time", "900", "-X", "POST", "http://stt:8000/v1/models/Systran/faster-whisper-small"]
+    depends_on:
+      stt: { condition: service_healthy }
+    security_opt: ["no-new-privileges:true"]
+
+  tts:
+    restart: unless-stopped
+    build: ./ai/piper
+    ports: ["127.0.0.1:5002:5000"] # 5000 is taken by AirPlay on macOS
+    environment:
+      VOICE: nl_NL-pim-medium # keep in sync with TTS_VOICE
+    volumes: [piper:/data]
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+
+volumes:
+  ollama:
+  speaches:
+  piper:

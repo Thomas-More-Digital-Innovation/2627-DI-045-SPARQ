@@ -5,11 +5,12 @@ Pipecat extra to requirements.txt. Imports are local so only the selected
 providers are loaded.
 """
 
+import aiohttp
 from pipecat.services.llm_service import LLMService
 from pipecat.services.stt_service import STTService
 from pipecat.services.tts_service import TTSService
 
-from app.config import Config
+from app.config import Config, language_name
 
 
 def _given(**settings):
@@ -30,12 +31,15 @@ def create_stt(config: Config) -> STTService:
         case "elevenlabs":
             from pipecat.services.elevenlabs.stt import ElevenLabsRealtimeSTTService as Service
         case "whisper":
-            from pipecat.services.whisper.stt import WhisperSTTService
+            # Speaches (faster-whisper) speaks the OpenAI transcription API.
+            from pipecat.services.openai.stt import OpenAISTTService
 
-            return WhisperSTTService(
-                compute_type="int8",
-                settings=WhisperSTTService.Settings(
-                    model=config.stt.model or "small", language=config.language
+            return OpenAISTTService(
+                api_key="local",
+                base_url=config.stt.url,
+                settings=OpenAISTTService.Settings(
+                    model=config.stt.model or "Systran/faster-whisper-small",
+                    language=config.language,
                 ),
             )
         case other:
@@ -63,17 +67,20 @@ def create_llm(config: Config) -> LLMService:
         case "ollama":
             from pipecat.services.ollama.llm import OLLamaLLMService as Service
 
-            model = model or "qwen2.5:3b"  # keep in sync with docker-compose.yml
-            options = {"base_url": config.ollama_base_url}
+            model = model or "qwen2.5:3b"  # keep in sync with docker-compose.ai.yml
+            options = {"base_url": config.llm.url}
         case other:
             raise ValueError(f"Unknown LLM provider: {other}")
 
-    prompt = f"{config.system_prompt}\n\nSpeak in this language by default: {config.language.value}."
+    prompt = (
+        f"{config.system_prompt}\n\nAlways speak {language_name(config.language)}, "
+        "also when instructions are in another language."
+    )
     settings = Service.Settings(**_given(model=model, system_instruction=prompt))
     return Service(**options, settings=settings)
 
 
-def create_tts(config: Config) -> TTSService:
+def create_tts(config: Config, http: aiohttp.ClientSession) -> TTSService:
     model = config.tts.model
     language = config.language
     match config.tts.provider:
@@ -90,9 +97,13 @@ def create_tts(config: Config) -> TTSService:
         case "elevenlabs":
             from pipecat.services.elevenlabs.tts import ElevenLabsTTSService as Service
         case "piper":
-            from pipecat.services.piper.tts import PiperTTSService
+            from pipecat.services.piper.tts import PiperHttpTTSService
 
-            return PiperTTSService(settings=PiperTTSService.Settings(voice=config.tts_voice))
+            return PiperHttpTTSService(
+                base_url=f"{config.tts.url}/synthesize",
+                aiohttp_session=http,
+                settings=PiperHttpTTSService.Settings(voice=config.tts_voice),
+            )
         case other:
             raise ValueError(f"Unknown TTS provider: {other}")
 
