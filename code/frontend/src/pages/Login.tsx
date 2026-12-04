@@ -3,10 +3,13 @@ import { useNavigate } from "react-router";
 
 import logo from "../assets/logo-dark.png";
 import { SparqMark } from "../components/SparqMark";
+import { LanguageSwitch } from "../components/LanguageSwitch";
 import { input, primaryButton } from "../components/ui";
+import { useT } from "../i18n";
 import { login } from "../lib/api";
 
 export function Login() {
+  const t = useT();
   const navigate = useNavigate();
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -20,7 +23,7 @@ export function Login() {
       await login(String(form.get("email")), String(form.get("password")));
       navigate("/");
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Inloggen mislukt");
+      setError(err instanceof Error ? err.message : t.login.failed);
     } finally {
       setBusy(false);
     }
@@ -35,30 +38,30 @@ export function Login() {
         <div className="absolute -bottom-52 left-1/4 size-[26rem] rounded-full bg-teal-soft blur-3xl" />
       </div>
 
+      <div className="absolute top-4 right-5">
+        <LanguageSwitch />
+      </div>
+
       <div className="relative w-full max-w-sm">
         <SparqMark className="mx-auto mb-8 w-16" />
-        <h1 className="text-center text-3xl font-semibold tracking-tight">
-          Sparren, plannen, overleggen.
-        </h1>
-        <p className="mt-3 mb-10 text-center text-muted">
-          Je persoonlijke assistent om hardop mee te denken.
-        </p>
+        <h1 className="text-center text-3xl font-semibold tracking-tight">{t.login.title}</h1>
+        <p className="mt-3 mb-10 text-center text-muted">{t.login.subtitle}</p>
 
         <form
           onSubmit={submit}
           className="flex flex-col gap-3 rounded-[2rem] bg-white p-6 shadow-[0_20px_60px_-20px_rgb(29_27_34/0.15)]"
         >
-          <input className={input} name="email" type="email" placeholder="E-mailadres"
-            aria-label="E-mailadres" autoComplete="email" required />
-          <input className={input} name="password" type="password" placeholder="Wachtwoord"
-            aria-label="Wachtwoord" autoComplete="current-password" required />
+          <input className={input} name="email" type="email" placeholder={t.login.email}
+            aria-label={t.login.email} autoComplete="email" required />
+          <input className={input} name="password" type="password" placeholder={t.login.password}
+            aria-label={t.login.password} autoComplete="current-password" required />
           {error && (
             <p role="alert" className="px-1 text-sm text-flame">
               {error}
             </p>
           )}
           <button className={`${primaryButton} mt-2`} disabled={busy}>
-            {busy ? "Even geduld…" : "Inloggen"}
+            {busy ? t.login.busy : t.login.submit}
           </button>
         </form>
 

@@ -10,6 +10,8 @@ services:
     restart: unless-stopped
     image: ollama/ollama:latest
     ports: ["127.0.0.1:11434:11434"]
+    environment:
+      OLLAMA_KEEP_ALIVE: -1 # keep the model loaded (default: unload after 5 minutes)
     volumes: [ollama:/root/.ollama]
     healthcheck:
       test: ["CMD", "ollama", "list"]
@@ -31,6 +33,10 @@ services:
     restart: unless-stopped
     image: ghcr.io/speaches-ai/speaches:latest-cpu
     ports: ["127.0.0.1:8000:8000"]
+    environment:
+      WHISPER__TTL: -1 # keep the model loaded: no slow first sentence after a pause
+      WHISPER__CPU_THREADS: 8 # default 4
+      WHISPER__COMPUTE_TYPE: int8
     volumes: [speaches:/home/ubuntu/.cache/huggingface/hub]
     healthcheck:
       test: ["CMD", "curl", "--fail", "http://localhost:8000/health"]
@@ -52,7 +58,7 @@ services:
     build: ./ai/piper
     ports: ["127.0.0.1:5002:5000"] # 5000 is taken by AirPlay on macOS
     environment:
-      VOICE: nl_NL-pim-medium # keep in sync with TTS_VOICE
+      VOICES: en_US-lessac-medium nl_NL-pim-medium # keep in sync with PIPER_VOICES (backend/app/config.py)
     volumes: [piper:/data]
     cap_drop: [ALL]
     security_opt: ["no-new-privileges:true"]

@@ -7,6 +7,7 @@ RUN useradd --create-home app && install -d -o app -g app /data
 USER app
 WORKDIR /data
 
-ENV VOICE=nl_NL-pim-medium
+# Every voice the app can use (one per language); a request picks one by name. The first is the default.
+ENV VOICES="en_US-lessac-medium nl_NL-pim-medium"
 EXPOSE 5000
-CMD ["sh", "-c", "python -m piper_tts.download_voices --data-dir /data \"$VOICE\" && exec python -m piper_tts.http_server -m \"$VOICE\" --data-dir /data --extra-models-dir /data --host 0.0.0.0 --port 5000"]
+CMD ["sh", "-c", "python -m piper_tts.download_voices --data-dir /data $VOICES && set -- $VOICES && exec python -m piper_tts.http_server -m \"$1\" --data-dir /data --extra-models-dir /data --host 0.0.0.0 --port 5000"]

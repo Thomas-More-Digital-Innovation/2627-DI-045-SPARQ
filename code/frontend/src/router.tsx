@@ -4,6 +4,7 @@ import { Layout } from "./components/Layout";
 import { fetchMe } from "./lib/api";
 import { Login } from "./pages/Login";
 import { NotFound } from "./pages/NotFound";
+import { Settings } from "./pages/Settings";
 import { Talk } from "./pages/Talk";
 import { useAuth } from "./stores/auth";
 
@@ -23,6 +24,7 @@ export const router = createBrowserRouter([
     loader: async () => ((await currentUser()) ? null : redirect("/login")),
     children: [
       { index: true, Component: Talk },
+      { path: "settings", Component: Settings },
       { path: "*", Component: NotFound },
     ],
   },

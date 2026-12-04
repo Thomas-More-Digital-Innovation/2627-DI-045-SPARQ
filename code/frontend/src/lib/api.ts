@@ -1,10 +1,9 @@
+import { texts } from "../i18n";
 import { useAuth, type User } from "../stores/auth";
 
-const UNREACHABLE = "Sparq is niet bereikbaar. Draait de backend?";
-
-async function post(path: string, body?: unknown) {
+async function post(path: string, body?: unknown, method = "POST") {
   return fetch(path, {
-    method: "POST",
+    method,
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(body ?? {}),
   });
@@ -24,13 +23,25 @@ export async function fetchMe(): Promise<User | null> {
 }
 
 export async function login(email: string, password: string): Promise<User> {
+  const t = texts().login;
   const res = await post("/auth/login", { email, password }).catch(() => {
-    throw new Error(UNREACHABLE);
+    throw new Error(t.unreachable);
   });
   if (!res.ok) {
-    const { detail } = await res.json().catch(() => ({ detail: null }));
-    throw new Error(typeof detail === "string" ? detail : UNREACHABLE);
+    // By status, not the server's message: that one is always English.
+    throw new Error({ 401: t.wrong, 422: t.wrong, 429: t.tooMany }[res.status] ?? t.unreachable);
   }
+  const user = (await res.json()) as User;
+  useAuth.getState().setUser(user);
+  return user;
+}
+
+export type Settings = Partial<Pick<User, "first_name" | "last_name" | "language">>;
+
+/** Saves the user's own settings; returns (and stores) the updated user. */
+export async function updateMe(settings: Settings): Promise<User> {
+  const res = await post("/auth/me", settings, "PATCH");
+  if (!res.ok) throw new Error(String(res.status));
   const user = (await res.json()) as User;
   useAuth.getState().setUser(user);
   return user;

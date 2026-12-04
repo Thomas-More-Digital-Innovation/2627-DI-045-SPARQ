@@ -9,6 +9,7 @@ import aiohttp
 from pipecat.services.llm_service import LLMService
 from pipecat.services.stt_service import STTService
 from pipecat.services.tts_service import TTSService
+from pipecat.transcriptions.language import Language
 
 from app.config import Config, language_name
 
@@ -18,7 +19,7 @@ def _given(**settings):
     return {name: value for name, value in settings.items() if value is not None}
 
 
-def create_stt(config: Config) -> STTService:
+def create_stt(config: Config, language: str) -> STTService:
     match config.stt.provider:
         case "deepgram":
             from pipecat.services.deepgram.stt import DeepgramSTTService as Service
@@ -39,17 +40,17 @@ def create_stt(config: Config) -> STTService:
                 base_url=config.stt.url,
                 settings=OpenAISTTService.Settings(
                     model=config.stt.model or "Systran/faster-whisper-small",
-                    language=config.language,
+                    language=Language(language),
                 ),
             )
         case other:
             raise ValueError(f"Unknown STT provider: {other}")
 
-    settings = Service.Settings(**_given(model=config.stt.model, language=config.language))
+    settings = Service.Settings(**_given(model=config.stt.model, language=Language(language)))
     return Service(api_key=config.stt.api_key, settings=settings)
 
 
-def create_llm(config: Config) -> LLMService:
+def create_llm(config: Config, language: str) -> LLMService:
     model = config.llm.model
     options = {"api_key": config.llm.api_key}
     match config.llm.provider:
@@ -73,25 +74,25 @@ def create_llm(config: Config) -> LLMService:
             raise ValueError(f"Unknown LLM provider: {other}")
 
     prompt = (
-        f"{config.system_prompt}\n\nAlways speak {language_name(config.language)}, "
+        f"{config.system_prompt}\n\nAlways speak {language_name(language)}, "
         "also when instructions are in another language."
     )
     settings = Service.Settings(**_given(model=model, system_instruction=prompt))
     return Service(**options, settings=settings)
 
 
-def create_tts(config: Config, http: aiohttp.ClientSession) -> TTSService:
-    model = config.tts.model
-    language = config.language
+def create_tts(config: Config, language: str, http: aiohttp.ClientSession) -> TTSService:
+    model, voice = config.tts.model, config.voices[language]
+    lang: Language | None = Language(language)
     match config.tts.provider:
         case "deepgram":
             from pipecat.services.deepgram.tts import DeepgramTTSService as Service
 
-            model = language = None  # both are part of the voice name
+            model = lang = None  # both are part of the voice name
         case "openai":
             from pipecat.services.openai.tts import OpenAITTSService as Service
 
-            language = None  # detected from the text
+            lang = None  # detected from the text
         case "cartesia":
             from pipecat.services.cartesia.tts import CartesiaTTSService as Service
         case "elevenlabs":
@@ -102,10 +103,10 @@ def create_tts(config: Config, http: aiohttp.ClientSession) -> TTSService:
             return PiperHttpTTSService(
                 base_url=f"{config.tts.url}/synthesize",
                 aiohttp_session=http,
-                settings=PiperHttpTTSService.Settings(voice=config.tts_voice),
+                settings=PiperHttpTTSService.Settings(voice=voice),
             )
         case other:
             raise ValueError(f"Unknown TTS provider: {other}")
 
-    settings = Service.Settings(**_given(model=model, voice=config.tts_voice, language=language))
+    settings = Service.Settings(**_given(model=model, voice=voice, language=lang))
     return Service(api_key=config.tts.api_key, settings=settings)

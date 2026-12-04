@@ -3,7 +3,7 @@
 import os
 from datetime import datetime
 
-from sqlalchemy import ForeignKey, String, create_engine, func
+from sqlalchemy import ForeignKey, String, create_engine, func, text
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, sessionmaker
 
 engine = create_engine(
@@ -26,6 +26,7 @@ class User(Base):
     first_name: Mapped[str] = mapped_column(String(100))
     last_name: Mapped[str] = mapped_column(String(100))
     is_admin: Mapped[bool] = mapped_column(default=False)
+    language: Mapped[str] = mapped_column(String(8), server_default="en")  # one of config.LANGUAGES
     created_at: Mapped[datetime] = mapped_column(server_default=func.now())
 
     def public(self) -> dict:
@@ -35,6 +36,7 @@ class User(Base):
             "first_name": self.first_name,
             "last_name": self.last_name,
             "is_admin": self.is_admin,
+            "language": self.language,
         }
 
 
@@ -47,5 +49,8 @@ class LoginSession(Base):
 
 
 def init_db():
-    """Create missing tables. No migrations yet: changing a column needs a manual ALTER."""
+    """Create missing tables. No migrations yet: create_all never changes an existing table,
+    so columns added later are added here (idempotent)."""
     Base.metadata.create_all(engine)
+    with engine.begin() as db:
+        db.execute(text("ALTER TABLE users ADD COLUMN IF NOT EXISTS language VARCHAR(8) NOT NULL DEFAULT 'en'"))

@@ -1,5 +1,7 @@
 """The voice pipeline: microphone -> STT -> LLM (with tools) -> TTS -> speaker."""
 
+from datetime import datetime
+
 import aiohttp
 from loguru import logger
 from pipecat.audio.vad.silero import SileroVADAnalyzer
@@ -16,13 +18,13 @@ from pipecat.runner.utils import create_transport
 from pipecat.transports.base_transport import BaseTransport, TransportParams
 from pipecat.workers.runner import WorkerRunner
 
-from app.config import Config, language_name, load_config
+from app.config import DEFAULT_LANGUAGE, LANGUAGES, Config, language_name, load_config
 from app.services import create_llm, create_stt, create_tts
 from app.tools import TOOLS
 
 
 def build_worker(
-    transport: BaseTransport, config: Config, http: aiohttp.ClientSession
+    transport: BaseTransport, config: Config, language: str, http: aiohttp.ClientSession
 ) -> tuple[PipelineWorker, LLMContext]:
     """Assemble the voice pipeline for one session."""
     context = LLMContext(tools=TOOLS)
@@ -33,10 +35,10 @@ def build_worker(
     pipeline = Pipeline(
         [
             transport.input(),
-            create_stt(config),
+            create_stt(config, language),
             user_aggregator,
-            create_llm(config),
-            create_tts(config, http),
+            create_llm(config, language),
+            create_tts(config, language, http),
             transport.output(),
             assistant_aggregator,
         ]
@@ -55,6 +57,13 @@ def first_name(body) -> str:
     return " ".join(name.split())[:50] if isinstance(name, str) else ""
 
 
+def session_language(body) -> str:
+    """The language from the user's settings (added by app.auth), else the default."""
+    user = body.get("user") if isinstance(body, dict) else None
+    language = user.get("language") if isinstance(user, dict) else None
+    return language if language in LANGUAGES else DEFAULT_LANGUAGE
+
+
 async def bot(runner_args: RunnerArguments):
     """Called by the Pipecat runner for every new session."""
     async with aiohttp.ClientSession() as http:
@@ -67,13 +76,16 @@ async def run_session(runner_args: RunnerArguments, http: aiohttp.ClientSession)
         runner_args,
         {"webrtc": lambda: TransportParams(audio_in_enabled=True, audio_out_enabled=True)},
     )
-    worker, context = build_worker(transport, config, http)
+    language = session_language(runner_args.body)
+    worker, context = build_worker(transport, config, language, http)
     runner = WorkerRunner(handle_sigint=runner_args.handle_sigint)
     await runner.add_workers(worker)
 
     greeting = (
         "Greet the user warmly in one short sentence and ask what they would like to think "
-        f"through. Speak {language_name(config.language)}."
+        f"through. Speak {language_name(language)}. "
+        # Without this, the model guesses the time of day ("good morning" at night).
+        f"Local time: {datetime.now().astimezone():%A %H:%M}."
     )
     if name := first_name(runner_args.body):
         greeting += f" The user's first name is {name}."

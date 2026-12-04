@@ -12,23 +12,18 @@ import { useNavigate } from "react-router";
 
 import { SparqMark } from "../components/SparqMark";
 import { chip, iconButton, primaryButton } from "../components/ui";
+import { useT } from "../i18n";
 import { fetchMe } from "../lib/api";
 import { client, connect } from "../lib/pipecat";
 import { useAuth } from "../stores/auth";
 
 type Turn = "idle" | "user" | "thinking" | "bot";
 
-// Readable names for the backend's tools (app/tools).
-const ACTIONS: Record<string, string> = { get_current_time: "datum en tijd" };
-
-// Conversation starters: things to say out loud once the conversation runs.
-const STARTERS = [
-  { text: "Help me een knoop doorhakken", tint: "bg-ember-soft" },
-  { text: "Laten we mijn week doornemen", tint: "bg-teal-soft" },
-  { text: "Ik wil sparren over een idee", tint: "bg-lavender-soft" },
-];
+// Colours of the conversation starters (texts in i18n), in order.
+const TINTS = ["bg-ember-soft", "bg-teal-soft", "bg-lavender-soft"];
 
 export function Talk() {
+  const t = useT();
   const user = useAuth((s) => s.user);
   const state = usePipecatClientTransportState();
   const { messages } = usePipecatConversation();
@@ -40,7 +35,7 @@ export function Talk() {
   const visible = messages.filter((m) => m.role !== "system");
 
   // A dropped connection is reported here too, not only a failed start.
-  useRTVIClientEvent(RTVIEvent.Error, () => setError("De verbinding met Sparq viel weg."));
+  useRTVIClientEvent(RTVIEvent.Error, () => setError(t.talk.dropped));
 
   async function start() {
     setError(null);
@@ -49,7 +44,7 @@ export function Talk() {
     } catch {
       // The session may have expired since this page loaded.
       if (!(await fetchMe())) return navigate("/login");
-      setError("Kon geen verbinding maken met Sparq. Probeer het zo nog eens.");
+      setError(t.talk.noConnect);
     }
   }
 
@@ -75,28 +70,30 @@ export function Talk() {
 }
 
 function Welcome({ name, live }: { name: string; live: boolean }) {
+  const t = useT().talk;
   return (
     <section className="flex flex-col items-center pt-[12vh] text-center">
       <SparqMark className="mb-10 w-24" />
       <h1 className="text-4xl font-semibold tracking-tight text-balance md:text-5xl">
-        {greeting()}, {name}.
+        {greeting(t.greeting)}, {name}.
       </h1>
       <p className="mt-4 text-lg text-muted">
-        {live ? "Ik luister. Waar wil je het over hebben?" : "Waar wil je vandaag over sparren?"}
+        {live ? t.listening : t.prompt}
       </p>
       <ul className="mt-10 flex flex-wrap justify-center gap-2">
-        {STARTERS.map((s) => (
-          <li key={s.text} className={`${chip} ${s.tint}`}>
-            “{s.text}”
+        {t.starters.map((text, i) => (
+          <li key={text} className={`${chip} ${TINTS[i % TINTS.length]}`}>
+            “{text}”
           </li>
         ))}
       </ul>
-      <p className="mt-4 text-sm text-muted">Zeg het gewoon hardop zodra het gesprek loopt.</p>
+      <p className="mt-4 text-sm text-muted">{t.sayIt}</p>
     </section>
   );
 }
 
 function Conversation({ messages, thinking }: { messages: ConversationMessage[]; thinking: boolean }) {
+  const t = useT();
   const end = useRef<HTMLDivElement>(null);
   // Braces matter: scrollIntoView may return a Promise, and an effect must return nothing.
   useEffect(() => {
@@ -109,7 +106,7 @@ function Conversation({ messages, thinking }: { messages: ConversationMessage[];
         <Message key={m.createdAt + m.role} message={m} />
       ))}
       {thinking && (
-        <li className="flex items-center gap-3" aria-label="Sparq denkt na">
+        <li className="flex items-center gap-3" aria-label={t.talk.thinking}>
           <SparqMark thinking lit className="size-7" />
           <Dots />
         </li>
@@ -120,13 +117,14 @@ function Conversation({ messages, thinking }: { messages: ConversationMessage[];
 }
 
 function Message({ message }: { message: ConversationMessage }) {
+  const t = useT().talk;
   if (message.role === "function_call") {
     const call = message.functionCall;
     return (
       <li className="flex items-center gap-2 pl-10 text-sm text-muted">
         <span className="size-1.5 rounded-full bg-teal" />
-        {call?.status === "completed" ? "Opgezocht" : "Even opzoeken"}
-        {call?.function_name && `: ${ACTIONS[call.function_name] ?? call.function_name}`}
+        {call?.status === "completed" ? t.lookedUp : t.lookingUp}
+        {call?.function_name && `: ${t.actions[call.function_name] ?? call.function_name}`}
       </li>
     );
   }
@@ -156,6 +154,7 @@ function VoiceBar(props: {
   onStop: () => void;
 }) {
   const { state, voice, error } = props;
+  const t = useT().talk;
   const { enableMic, isMicEnabled } = usePipecatClientMicControl();
   const idle = state === "disconnected" || state === "error";
   const ready = state === "ready";
@@ -170,7 +169,7 @@ function VoiceBar(props: {
         )}
         {idle ? (
           <button className={`${primaryButton} px-8 py-4 text-base`} onClick={props.onStart}>
-            <MicIcon /> Start gesprek
+            <MicIcon /> {t.start}
           </button>
         ) : (
           <div className="flex w-full items-center gap-3 rounded-full bg-white p-2 pl-3 shadow-[0_12px_40px_-12px_rgb(29_27_34/0.2)]">
@@ -182,20 +181,20 @@ function VoiceBar(props: {
               className="size-11 shrink-0"
             />
             <span className="flex-1 text-sm text-muted" aria-live="polite">
-              {status(state, voice.turn, isMicEnabled)}
+              {status(t.status, state, voice.turn, isMicEnabled)}
             </span>
             <button
               className={iconButton}
               onClick={() => enableMic(!isMicEnabled)}
               disabled={!ready}
-              aria-label={isMicEnabled ? "Microfoon dempen" : "Microfoon aanzetten"}
+              aria-label={isMicEnabled ? t.micOff : t.micOn}
             >
               {isMicEnabled ? <MicIcon /> : <MicOffIcon />}
             </button>
             <button
               className={`${iconButton} bg-ink text-white hover:bg-ink/85`}
               onClick={props.onStop}
-              aria-label="Gesprek beëindigen"
+              aria-label={t.end}
             >
               <StopIcon />
             </button>
@@ -223,18 +222,17 @@ function useVoice() {
   return { turn, userLevel, botLevel };
 }
 
-function status(state: string, turn: Turn, micOn: boolean): string {
-  if (state !== "ready") return "Verbinden…";
-  if (!micOn) return "Microfoon staat uit";
-  return { idle: "Ik luister…", user: "Ik hoor je", thinking: "Even nadenken…", bot: "Sparq praat" }[turn];
+type StatusTexts = ReturnType<typeof useT>["talk"]["status"];
+
+function status(t: StatusTexts, state: string, turn: Turn, micOn: boolean): string {
+  if (state !== "ready") return t.connecting;
+  if (!micOn) return t.micOff;
+  return t[turn];
 }
 
-function greeting(): string {
-  const hour = new Date().getHours();
-  if (hour < 6) return "Goedenacht";
-  if (hour < 12) return "Goedemorgen";
-  if (hour < 18) return "Goedemiddag";
-  return "Goedenavond";
+/** Night, morning, afternoon or evening: one greeting per 6 hours. */
+function greeting(greetings: string[]): string {
+  return greetings[Math.floor(new Date().getHours() / 6)];
 }
 
 function text(t: ReactNode | BotOutputText): ReactNode {

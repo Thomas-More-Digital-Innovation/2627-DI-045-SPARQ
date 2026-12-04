@@ -12,7 +12,8 @@ export const client = new PipecatClient({
 
 /**
  * Same-origin: Vite (dev) and nginx (Docker) proxy /start and /sessions to the backend.
- * The session cookie is sent along; the backend adds the user from its database.
+ * The session cookie is sent along; the backend adds the user (and their language)
+ * from its database.
  */
 export function connect() {
   return client.startBotAndConnect({

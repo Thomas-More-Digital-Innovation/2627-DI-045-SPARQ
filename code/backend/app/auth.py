@@ -11,17 +11,19 @@ import re
 import secrets
 import threading
 from datetime import UTC, datetime, timedelta
+from typing import Annotated
 
 from argon2 import PasswordHasher
 from argon2.exceptions import VerificationError
 from fastapi import APIRouter, Cookie, HTTPException, Response
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, StringConstraints
 from sqlalchemy import delete, select
 from starlette.concurrency import run_in_threadpool
 from starlette.requests import HTTPConnection, Request
 from starlette.responses import JSONResponse
 from starlette.types import ASGIApp, Receive, Scope, Send
 
+from app.config import LANGUAGES
 from app.db import LoginSession, Session, User
 
 COOKIE = "sparq_session"
@@ -64,6 +66,9 @@ def user_from_token(token: str | None) -> User | None:
 router = APIRouter(prefix="/auth")
 
 
+Name = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=100)]
+
+
 class LoginRequest(BaseModel):
     email: str = Field(max_length=254)
     password: str = Field(max_length=1024)  # bounds the hashing work per request
@@ -94,7 +99,7 @@ def _record_failure(email: str):
 def login(body: LoginRequest, response: Response):
     email = body.email.strip().lower()
     if len(_recent_failures(email)) >= MAX_FAILURES:
-        raise HTTPException(429, "Te veel pogingen, probeer het over een kwartier opnieuw")
+        raise HTTPException(429, "Too many attempts, try again in 15 minutes")
 
     with Session() as db:
         user = db.scalar(select(User).where(User.email == email))
@@ -104,7 +109,7 @@ def login(body: LoginRequest, response: Response):
             user = None
         if user is None:
             _record_failure(email)
-            raise HTTPException(401, "Onjuist e-mailadres of wachtwoord")
+            raise HTTPException(401, "Wrong email or password")
         with failures_lock:
             failures.pop(email, None)
 
@@ -139,8 +144,31 @@ def logout(response: Response, sparq_session: str | None = Cookie(None)):
 def me(sparq_session: str | None = Cookie(None)):
     user = user_from_token(sparq_session)
     if user is None:
-        raise HTTPException(401, "Niet ingelogd")
+        raise HTTPException(401, "Not logged in")
     return user.public()
+
+
+class SettingsRequest(BaseModel):
+    """What users may change about themselves (not email, password or admin)."""
+
+    first_name: Name | None = None
+    last_name: Name | None = None
+    language: str | None = None
+
+
+@router.patch("/me")
+def update_me(body: SettingsRequest, sparq_session: str | None = Cookie(None)):
+    user = user_from_token(sparq_session)
+    if user is None:
+        raise HTTPException(401, "Not logged in")
+    if body.language is not None and body.language not in LANGUAGES:
+        raise HTTPException(422, f"language must be one of: {', '.join(LANGUAGES)}")
+    with Session() as db:
+        user = db.merge(user)
+        for field, value in body.model_dump(exclude_none=True).items():
+            setattr(user, field, value)
+        db.commit()
+        return user.public()
 
 
 # --- Guard for everything else ---------------------------------------------------
@@ -154,7 +182,7 @@ class RequireLogin:
     """Allows only what Sparq uses: /auth/*, and for a logged-in user /start and the
     WebRTC offer of a voice session that same user started. Everything else the Pipecat
     runner offers (/api/offer, /client, /docs, websockets, ...) is refused.
-    The bot gets the user from the database, never from the client."""
+    The bot gets the user (and their language) from the database, never from the client."""
 
     def __init__(self, app: ASGIApp):
         self.app = app
@@ -170,29 +198,27 @@ class RequireLogin:
 
         user = await run_in_threadpool(user_from_token, HTTPConnection(scope).cookies.get(COOKIE))
         if user is None:
-            return await JSONResponse({"detail": "Niet ingelogd"}, 401)(scope, receive, send)
+            return await JSONResponse({"detail": "Not logged in"}, 401)(scope, receive, send)
 
         path, method = scope["path"], scope["method"]
         offer = OFFER.fullmatch(path)
         if path == "/start" and method == "POST":
-            new_body = {"user": user.public()}
             send = self._remember_owner(send, user.id)
-        elif offer and method in ("POST", "PATCH") and self.owners.get(offer[1]) == user.id:
-            new_body = None  # the runner then uses the body /start stored for this session
-        else:
-            return await JSONResponse({"detail": "Niet gevonden"}, 404)(scope, receive, send)
+        elif not (offer and method in ("POST", "PATCH") and self.owners.get(offer[1]) == user.id):
+            return await JSONResponse({"detail": "Not found"}, 404)(scope, receive, send)
 
         try:
             data = json.loads(await Request(scope, receive).body() or b"{}")
         except json.JSONDecodeError:
             data = None
         if not isinstance(data, dict):
-            return await JSONResponse({"detail": "Ongeldige JSON"}, 400)(scope, receive, send)
+            return await JSONResponse({"detail": "Invalid JSON"}, 400)(scope, receive, send)
         # The client's own bot data is dropped: it would replace the user from the database.
+        # (The offer then gets the body that /start stored for this session.)
         for key in ("body", "request_data", "requestData"):
             data.pop(key, None)
-        if new_body:
-            data["body"] = new_body
+        if path == "/start":
+            data["body"] = {"user": user.public()}
         raw = json.dumps(data).encode()
 
         async def receive() -> dict:

@@ -28,12 +28,18 @@ DEFAULT_SYSTEM_PROMPT = (
 )
 
 
-# How the LLM is told which language to speak: a name, not a code it might read out.
-LANGUAGE_NAMES = {"nl": "Dutch", "en": "English", "de": "German", "fr": "French"}
+# The languages a user can pick in the app; the first is the default. The name is how
+# the LLM is told what to speak (a name, not a code it might read out).
+# To add a language: add it here and to PIPER_VOICES (or set TTS_VOICE_<CODE>),
+# and add its texts to the frontend (src/i18n.ts).
+LANGUAGES = {"en": "English", "nl": "Dutch"}
+DEFAULT_LANGUAGE = next(iter(LANGUAGES))
+# Keep in sync with VOICES of the tts service in docker-compose.ai.yml.
+PIPER_VOICES = {"en": "en_US-lessac-medium", "nl": "nl_NL-pim-medium"}
 
 
-def language_name(language: Language) -> str:
-    return LANGUAGE_NAMES.get(language.value, language.value)
+def language_name(code: str) -> str:
+    return LANGUAGES[code]
 
 
 @dataclass(frozen=True)
@@ -49,8 +55,7 @@ class Config:
     stt: ServiceConfig
     llm: ServiceConfig
     tts: ServiceConfig
-    tts_voice: str | None
-    language: Language
+    voices: dict[str, str | None]  # language code -> TTS voice
     system_prompt: str
 
 
@@ -80,15 +85,14 @@ def load_config() -> Config:
     llm = service("LLM", LLM_PROVIDERS)
     tts = service("TTS", TTS_PROVIDERS)
 
-    voice = _get("TTS_VOICE") or None
-    if voice is None and tts.provider != "openai":
-        errors.append(f"TTS_VOICE is missing (needed for TTS_PROVIDER={tts.provider})")
-
-    language = Language.NL
-    try:
-        language = Language(_get("LANGUAGE", "nl"))
-    except ValueError:
-        errors.append("LANGUAGE is not a known language code (e.g. nl, en)")
+    voices: dict[str, str | None] = {}
+    for code in LANGUAGES:
+        Language(code)  # a typo in LANGUAGES fails at startup, not in a session
+        name = f"TTS_VOICE_{code.upper()}"
+        default = PIPER_VOICES.get(code) if tts.provider == "piper" else None
+        voices[code] = _get(name) or default
+        if voices[code] is None and tts.provider != "openai":
+            errors.append(f"{name} is missing (needed for TTS_PROVIDER={tts.provider})")
 
     if errors:
         raise ValueError("Invalid configuration, check .env:\n  - " + "\n  - ".join(errors))
@@ -97,7 +101,6 @@ def load_config() -> Config:
         stt=stt,
         llm=llm,
         tts=tts,
-        tts_voice=voice,
-        language=language,
+        voices=voices,
         system_prompt=_get("SYSTEM_PROMPT", DEFAULT_SYSTEM_PROMPT),
     )
