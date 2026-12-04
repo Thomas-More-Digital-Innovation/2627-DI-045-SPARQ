@@ -1,0 +1,1 @@
+pipecat-ai[anthropic,cartesia,deepgram,elevenlabs,google,groq,ollama,openai,piper,runner,silero,webrtc,whisper]==1.17.0
