@@ -15,9 +15,10 @@ export const client = new PipecatClient({
  * The session cookie is sent along; the backend adds the user (and their language)
  * from its database.
  */
-export function connect() {
+export function connect(agentId: number | null) {
   return client.startBotAndConnect({
     endpoint: "/start",
-    requestData: { transport: "webrtc" },
+    // Only the choice of agent: the backend checks it and loads the agent itself.
+    requestData: { transport: "webrtc", body: { agent_id: agentId } },
   });
 }

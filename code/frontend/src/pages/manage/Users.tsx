@@ -2,9 +2,11 @@ import { useState, type FormEvent } from "react";
 import { useLoaderData, useRevalidator } from "react-router";
 
 import { LanguageSelect } from "../../components/LanguageSelect";
+import { SearchInput } from "../../components/SearchInput";
 import { ghostButton, input, primaryButton } from "../../components/ui";
 import { useT, type Language } from "../../i18n";
 import { ApiError, changeUser, createUser, deleteUser, type ManagedUser, type NewUser } from "../../lib/api";
+import { matches } from "../../lib/search";
 import { useAuth } from "../../stores/auth";
 
 const card = "rounded-[2rem] bg-white shadow-[0_20px_60px_-20px_rgb(29_27_34/0.15)]";
@@ -15,19 +17,14 @@ export function Users() {
   const [adding, setAdding] = useState(false);
   const [query, setQuery] = useState("");
 
-  const q = query.trim().toLowerCase();
-  const shown = users.filter((u) => `${u.first_name} ${u.last_name} ${u.email}`.toLowerCase().includes(q));
+  const shown = users.filter((u) => matches(query, `${u.first_name} ${u.last_name}`, u.email));
 
   return (
     <>
       <p className="mb-6 text-muted">{t.usersIntro}</p>
 
       <div className="mb-6 flex flex-wrap items-center gap-3">
-        <span className="relative min-w-60 flex-1">
-          <SearchIcon />
-          <input className={`${input} pl-11`} type="search" value={query} onChange={(e) => setQuery(e.target.value)}
-            placeholder={t.search} aria-label={t.search} />
-        </span>
+        <SearchInput value={query} onChange={setQuery} label={t.search} />
         {!adding && (
           <button className={primaryButton} onClick={() => setAdding(true)}>
             + {t.newUser}
@@ -182,16 +179,6 @@ function NewUserForm({ onDone }: { onDone: () => void }) {
         </button>
       </div>
     </form>
-  );
-}
-
-function SearchIcon() {
-  return (
-    <svg viewBox="0 0 24 24" aria-hidden
-      className="pointer-events-none absolute top-1/2 left-4 size-5 -translate-y-1/2 fill-none stroke-current stroke-[1.8] text-muted">
-      <circle cx="11" cy="11" r="7" />
-      <path d="m20 20-3.5-3.5" strokeLinecap="round" />
-    </svg>
   );
 }
 

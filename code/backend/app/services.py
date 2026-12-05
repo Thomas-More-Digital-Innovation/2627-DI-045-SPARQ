@@ -11,7 +11,7 @@ from pipecat.services.stt_service import STTService
 from pipecat.services.tts_service import TTSService
 from pipecat.transcriptions.language import Language
 
-from app.config import Config, language_name
+from app.config import VOICE_RULES, Config, language_name
 
 
 def _given(**settings):
@@ -50,7 +50,8 @@ def create_stt(config: Config, language: str) -> STTService:
     return Service(api_key=config.stt.api_key, settings=settings)
 
 
-def create_llm(config: Config, language: str) -> LLMService:
+def create_llm(config: Config, language: str, system_prompt: str) -> LLMService:
+    """system_prompt: the agent's own prompt; the voice rules and language are added."""
     model = config.llm.model
     options = {"api_key": config.llm.api_key}
     match config.llm.provider:
@@ -74,8 +75,8 @@ def create_llm(config: Config, language: str) -> LLMService:
             raise ValueError(f"Unknown LLM provider: {other}")
 
     prompt = (
-        f"{config.system_prompt}\n\nAlways speak {language_name(language)}, "
-        "also when instructions are in another language."
+        f"{system_prompt}\n\n{VOICE_RULES}\n\n"
+        f"Always speak {language_name(language)}, also when instructions are in another language."
     )
     settings = Service.Settings(**_given(model=model, system_instruction=prompt))
     return Service(**options, settings=settings)

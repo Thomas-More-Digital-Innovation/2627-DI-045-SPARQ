@@ -8,19 +8,18 @@ import {
   type BotOutputText,
   type ConversationMessage,
 } from "@pipecat-ai/client-react";
-import { useNavigate } from "react-router";
+import { Link, useLoaderData, useNavigate } from "react-router";
 
+import { AgentAvatar } from "../components/AgentAvatar";
 import { SparqMark } from "../components/SparqMark";
-import { chip, iconButton, primaryButton } from "../components/ui";
+import { iconButton, primaryButton } from "../components/ui";
 import { useT } from "../i18n";
-import { fetchMe } from "../lib/api";
+import { fetchMe, type Agent } from "../lib/api";
 import { client, connect } from "../lib/pipecat";
+import { useAgentChoice } from "../stores/agent";
 import { useAuth } from "../stores/auth";
 
 type Turn = "idle" | "user" | "thinking" | "bot";
-
-// Colours of the conversation starters (texts in i18n), in order.
-const TINTS = ["bg-ember-soft", "bg-teal-soft", "bg-lavender-soft"];
 
 export function Talk() {
   const t = useT();
@@ -29,9 +28,14 @@ export function Talk() {
   const { messages } = usePipecatConversation();
   const voice = useVoice();
   const [error, setError] = useState<string | null>(null);
+  const agents = useLoaderData<Agent[]>(); // the agents this user may talk to
+  const { agentId, choose } = useAgentChoice();
+  // The chosen one, else the first: a removed or no longer shared agent is not kept.
+  const agent = agents.find((a) => a.id === agentId) ?? agents[0] ?? null;
 
   const navigate = useNavigate();
   const live = state === "ready";
+  const idle = state === "disconnected" || state === "error";
   const visible = messages.filter((m) => m.role !== "system");
 
   // A dropped connection is reported here too, not only a failed start.
@@ -39,8 +43,9 @@ export function Talk() {
 
   async function start() {
     setError(null);
+    if (!agent) return;
     try {
-      await connect();
+      await connect(agent.id);
     } catch {
       // The session may have expired since this page loaded.
       if (!(await fetchMe())) return navigate("/login");
@@ -51,48 +56,92 @@ export function Talk() {
   return (
     <>
       <div className="mx-auto w-full max-w-2xl flex-1 px-5 pb-40">
-        {visible.length === 0 ? (
-          <Welcome name={user?.first_name ?? ""} live={live} />
+        {!agent ? (
+          <NoAgents />
+        ) : visible.length === 0 ? (
+          <Welcome name={user?.first_name ?? ""} live={live} agent={agent}
+            agents={agents} onChoose={idle ? (a) => choose(a.id) : undefined} />
         ) : (
-          <Conversation messages={visible} thinking={voice.turn === "thinking"} />
+          <Conversation messages={visible} thinking={voice.turn === "thinking"} agent={agent} />
         )}
       </div>
 
-      <VoiceBar
-        state={state}
-        voice={voice}
-        error={error}
-        onStart={start}
-        onStop={() => client.disconnect()}
-      />
+      {agent && (
+        <VoiceBar
+          state={state}
+          voice={voice}
+          error={error}
+          agent={agent}
+          onStart={start}
+          onStop={() => client.disconnect()}
+        />
+      )}
     </>
   );
 }
 
-function Welcome({ name, live }: { name: string; live: boolean }) {
+function NoAgents() {
   const t = useT().talk;
   return (
-    <section className="flex flex-col items-center pt-[12vh] text-center">
-      <SparqMark className="mb-10 w-24" />
-      <h1 className="text-4xl font-semibold tracking-tight text-balance md:text-5xl">
-        {greeting(t.greeting)}, {name}.
-      </h1>
-      <p className="mt-4 text-lg text-muted">
-        {live ? t.listening : t.prompt}
-      </p>
-      <ul className="mt-10 flex flex-wrap justify-center gap-2">
-        {t.starters.map((text, i) => (
-          <li key={text} className={`${chip} ${TINTS[i % TINTS.length]}`}>
-            “{text}”
-          </li>
-        ))}
-      </ul>
-      <p className="mt-4 text-sm text-muted">{t.sayIt}</p>
+    <section className="flex flex-col items-center pt-[14vh] text-center">
+      <SparqMark className="mb-10 w-20" />
+      <h1 className="text-3xl font-semibold tracking-tight text-balance">{t.noAgents}</h1>
+      <p className="mt-3 mb-8 text-muted">{t.noAgentsBody}</p>
+      <Link to="/agents" className={primaryButton}>
+        + {t.createAgent}
+      </Link>
     </section>
   );
 }
 
-function Conversation({ messages, thinking }: { messages: ConversationMessage[]; thinking: boolean }) {
+/** Greeting, the chosen agent, and (before a conversation) who else to pick. */
+function Welcome(props: {
+  name: string;
+  live: boolean;
+  agent: Agent;
+  agents: Agent[];
+  onChoose?: (agent: Agent) => void; // absent while a conversation runs
+}) {
+  const t = useT().talk;
+  const { agent, onChoose } = props;
+  return (
+    <section className="flex flex-col items-center pt-[10vh] text-center">
+      <AgentAvatar agent={agent} className="size-28 text-4xl shadow-[0_20px_60px_-20px_rgb(29_27_34/0.35)]" />
+      <p className="mt-4 mb-8 text-sm text-muted">
+        <span className="font-medium text-ink">{agent.name}</span>
+        {agent.role && ` · ${agent.role}`}
+      </p>
+      <h1 className="text-4xl font-semibold tracking-tight text-balance md:text-5xl">
+        {greeting(t.greeting)}, {props.name}.
+      </h1>
+      <p className="mt-4 text-lg text-muted">
+        {props.live ? t.listening.replace("{name}", agent.name) : t.choose}
+      </p>
+      {props.agents.length > 1 && (
+        <ul className="mt-8 flex flex-wrap justify-center gap-2" aria-label={t.choose}>
+          {props.agents.map((a) => (
+            <li key={a.id}>
+              <button
+                aria-pressed={a.id === agent.id}
+                disabled={!onChoose}
+                onClick={() => onChoose?.(a)}
+                className="flex items-center gap-2 rounded-full bg-white py-1.5 pr-4 pl-1.5 text-sm shadow-[0_6px_20px_-10px_rgb(29_27_34/0.25)] transition hover:-translate-y-0.5 disabled:opacity-40 disabled:hover:translate-y-0 aria-pressed:ring-2 aria-pressed:ring-lavender aria-pressed:disabled:opacity-100"
+              >
+                <AgentAvatar agent={a} className="size-7 text-xs" />
+                {a.name}
+                {a.shared_by && <span className="text-xs text-muted">· {a.shared_by}</span>}
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
+      <p className="mt-6 text-sm text-muted">{t.sayIt}</p>
+    </section>
+  );
+}
+
+function Conversation(props: { messages: ConversationMessage[]; thinking: boolean; agent: Agent }) {
+  const { messages, thinking, agent } = props;
   const t = useT();
   const end = useRef<HTMLDivElement>(null);
   // Braces matter: scrollIntoView may return a Promise, and an effect must return nothing.
@@ -103,11 +152,11 @@ function Conversation({ messages, thinking }: { messages: ConversationMessage[];
   return (
     <ol className="flex flex-col gap-8 pt-10">
       {messages.map((m) => (
-        <Message key={m.createdAt + m.role} message={m} />
+        <Message key={m.createdAt + m.role} message={m} agent={agent} />
       ))}
       {thinking && (
-        <li className="flex items-center gap-3" aria-label={t.talk.thinking}>
-          <SparqMark thinking lit className="size-7" />
+        <li className="flex items-center gap-3" aria-label={t.talk.thinking.replace("{name}", agent.name)}>
+          <AgentAvatar agent={agent} className="size-7 animate-pulse text-xs" />
           <Dots />
         </li>
       )}
@@ -116,7 +165,7 @@ function Conversation({ messages, thinking }: { messages: ConversationMessage[];
   );
 }
 
-function Message({ message }: { message: ConversationMessage }) {
+function Message({ message, agent }: { message: ConversationMessage; agent: Agent }) {
   const t = useT().talk;
   if (message.role === "function_call") {
     const call = message.functionCall;
@@ -140,7 +189,7 @@ function Message({ message }: { message: ConversationMessage }) {
   }
   return (
     <li className="flex gap-3">
-      <SparqMark lit className="mt-0.5 size-7 shrink-0" />
+      <AgentAvatar agent={agent} className="mt-0.5 size-7 text-xs" />
       <p className="text-[1.075rem] leading-relaxed">{content}</p>
     </li>
   );
@@ -150,6 +199,7 @@ function VoiceBar(props: {
   state: string;
   voice: ReturnType<typeof useVoice>;
   error: string | null;
+  agent: Agent;
   onStart: () => void;
   onStop: () => void;
 }) {
@@ -181,7 +231,7 @@ function VoiceBar(props: {
               className="size-11 shrink-0"
             />
             <span className="flex-1 text-sm text-muted" aria-live="polite">
-              {status(t.status, state, voice.turn, isMicEnabled)}
+              {status(t.status, state, voice.turn, isMicEnabled).replace("{name}", props.agent.name)}
             </span>
             <button
               className={iconButton}

@@ -1,13 +1,11 @@
 """Login with email and password.
 
 The session token lives in an HttpOnly cookie; the database only stores its hash.
-RequireLogin guards every other route and adds the user to the bot's session.
+app.guard protects every other route.
 """
 
 import hashlib
-import json
 import os
-import re
 import secrets
 import threading
 from datetime import UTC, datetime, timedelta
@@ -18,10 +16,7 @@ from argon2.exceptions import VerificationError
 from fastapi import APIRouter, Cookie, Depends, HTTPException, Response
 from pydantic import AfterValidator, BaseModel, Field, StringConstraints
 from sqlalchemy import delete, select
-from starlette.concurrency import run_in_threadpool
-from starlette.requests import HTTPConnection, Request
-from starlette.responses import JSONResponse
-from starlette.types import ASGIApp, Receive, Scope, Send
+from sqlalchemy.exc import IntegrityError
 
 from app.config import DEFAULT_LANGUAGE, LANGUAGES
 from app.db import LoginSession, Session, User
@@ -107,7 +102,10 @@ def create_user(email: str, password: str, first_name: str, last_name: str,
         user = User(email=email, password_hash=hash_password(password), first_name=first_name,
                     last_name=last_name, is_admin=is_admin, language=_known_language(language))
         db.add(user)
-        db.commit()
+        try:
+            db.commit()
+        except IntegrityError:  # created at the same moment by another request
+            raise ValueError(f"{email} already exists") from None
         return user
 
 
@@ -207,81 +205,3 @@ def me(user: User = Depends(current_user)):
 def update_me(changes: Profile, user: User = Depends(current_user)):
     """Users change their own name and language (not email, password or admin)."""
     return update_user(user.id, changes)
-
-
-# --- Guard for everything else ---------------------------------------------------
-
-PUBLIC = ("/auth/",)
-OFFER = re.compile(r"/sessions/([0-9a-f-]{36})/api/offer")
-MAX_OWNERS = 1000
-
-
-class RequireLogin:
-    """Allows only what Sparq uses: /auth/*, and for a logged-in user /admin/* (which checks
-    is_admin itself), /start and the WebRTC offer of a voice session that same user started. Everything else the Pipecat
-    runner offers (/api/offer, /client, /docs, websockets, ...) is refused.
-    The bot gets the user (and their language) from the database, never from the client."""
-
-    def __init__(self, app: ASGIApp):
-        self.app = app
-        self.owners: dict[str, int] = {}  # voice session id -> user id
-
-    async def __call__(self, scope: Scope, receive: Receive, send: Send):
-        if scope["type"] == "lifespan" or (
-            scope["type"] == "http" and (scope["path"].startswith(PUBLIC) or scope["method"] == "OPTIONS")
-        ):
-            return await self.app(scope, receive, send)
-        if scope["type"] != "http":  # Sparq uses no websockets
-            return await send({"type": "websocket.close", "code": 4403})
-
-        user = await run_in_threadpool(user_from_token, HTTPConnection(scope).cookies.get(COOKIE))
-        if user is None:
-            return await JSONResponse({"detail": "Not logged in"}, 401)(scope, receive, send)
-
-        path, method = scope["path"], scope["method"]
-        if path.startswith("/admin/"):
-            return await self.app(scope, receive, send)
-        offer = OFFER.fullmatch(path)
-        if path == "/start" and method == "POST":
-            send = self._remember_owner(send, user.id)
-        elif not (offer and method in ("POST", "PATCH") and self.owners.get(offer[1]) == user.id):
-            return await JSONResponse({"detail": "Not found"}, 404)(scope, receive, send)
-
-        try:
-            data = json.loads(await Request(scope, receive).body() or b"{}")
-        except json.JSONDecodeError:
-            data = None
-        if not isinstance(data, dict):
-            return await JSONResponse({"detail": "Invalid JSON"}, 400)(scope, receive, send)
-        # The client's own bot data is dropped: it would replace the user from the database.
-        # (The offer then gets the body that /start stored for this session.)
-        for key in ("body", "request_data", "requestData"):
-            data.pop(key, None)
-        if path == "/start":
-            data["body"] = {"user": user.public()}
-        raw = json.dumps(data).encode()
-
-        async def receive() -> dict:
-            return {"type": "http.request", "body": raw, "more_body": False}
-
-        await self.app(scope, receive, send)
-
-    def _remember_owner(self, send: Send, user_id: int) -> Send:
-        """Reads the session id from the /start response and stores who started it."""
-        chunks: list[bytes] = []
-
-        async def wrapped(message: dict):
-            if message["type"] == "http.response.body":
-                chunks.append(message.get("body", b""))
-                if not message.get("more_body"):
-                    try:
-                        session_id = json.loads(b"".join(chunks)).get("sessionId")
-                    except (ValueError, AttributeError):
-                        session_id = None
-                    if session_id:
-                        if len(self.owners) >= MAX_OWNERS:
-                            self.owners.pop(next(iter(self.owners)))  # forget the oldest
-                        self.owners[session_id] = user_id
-            await send(message)
-
-        return wrapped

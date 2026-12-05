@@ -24,7 +24,11 @@ from app.tools import TOOLS
 
 
 def build_worker(
-    transport: BaseTransport, config: Config, language: str, http: aiohttp.ClientSession
+    transport: BaseTransport,
+    config: Config,
+    language: str,
+    agent: dict,
+    http: aiohttp.ClientSession,
 ) -> tuple[PipelineWorker, LLMContext]:
     """Assemble the voice pipeline for one session."""
     context = LLMContext(tools=TOOLS)
@@ -37,7 +41,7 @@ def build_worker(
             transport.input(),
             create_stt(config, language),
             user_aggregator,
-            create_llm(config, language),
+            create_llm(config, language, agent_prompt(agent)),
             create_tts(config, language, http),
             transport.output(),
             assistant_aggregator,
@@ -64,6 +68,20 @@ def session_language(body) -> str:
     return language if language in LANGUAGES else DEFAULT_LANGUAGE
 
 
+def session_agent(body) -> dict:
+    """The agent the user chose, checked and loaded from the database by app.guard
+    (which refuses to start a session without one)."""
+    agent = body.get("agent") if isinstance(body, dict) else None
+    if not (isinstance(agent, dict) and agent.get("name") and agent.get("system_prompt")):
+        raise ValueError("A voice session needs an agent")
+    return agent
+
+
+def agent_prompt(agent: dict) -> str:
+    role = f" Your role: {agent['role']}." if agent.get("role") else ""
+    return f"Your name is {agent['name']}.{role}\n\n{agent['system_prompt']}"
+
+
 async def bot(runner_args: RunnerArguments):
     """Called by the Pipecat runner for every new session."""
     async with aiohttp.ClientSession() as http:
@@ -77,13 +95,15 @@ async def run_session(runner_args: RunnerArguments, http: aiohttp.ClientSession)
         {"webrtc": lambda: TransportParams(audio_in_enabled=True, audio_out_enabled=True)},
     )
     language = session_language(runner_args.body)
-    worker, context = build_worker(transport, config, language, http)
+    agent = session_agent(runner_args.body)
+    worker, context = build_worker(transport, config, language, agent, http)
     runner = WorkerRunner(handle_sigint=runner_args.handle_sigint)
     await runner.add_workers(worker)
 
     greeting = (
-        "Greet the user warmly in one short sentence and ask what they would like to think "
-        f"through. Speak {language_name(language)}. "
+        f"Greet the user by name in one or two short sentences: introduce yourself as "
+        f"{agent['name']}, say what you help with (from your instructions), and invite them to "
+        f"start. Speak {language_name(language)}. "
         # Without this, the model guesses the time of day ("good morning" at night).
         f"Local time: {datetime.now().astimezone():%A %H:%M}."
     )

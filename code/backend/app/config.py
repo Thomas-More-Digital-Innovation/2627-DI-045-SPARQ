@@ -17,11 +17,9 @@ LOCAL_URLS = {
     "piper": "http://host.docker.internal:5002",
 }
 
-DEFAULT_SYSTEM_PROMPT = (
-    "You are Sparq, the user's personal assistant and sparring partner. You think along: "
-    "ask a good question when something is unclear, offer another angle, and help the "
-    "user weigh options and make decisions, without taking the decision away from them. "
-    "You also help with planning and everyday matters. "
+# Added to every agent's system prompt: the reply is spoken, and tools are real.
+# (There is no default prompt: users always talk to an agent, with the prompt they wrote.)
+VOICE_RULES = (
     "Your replies are spoken aloud: keep them short and conversational, and do not "
     "use markdown, lists or emoji. Use the available tools when they help, and never "
     "claim to have done something that no tool has done."
@@ -56,7 +54,6 @@ class Config:
     llm: ServiceConfig
     tts: ServiceConfig
     voices: dict[str, str | None]  # language code -> TTS voice
-    system_prompt: str
 
 
 def _get(name: str, default: str = "") -> str:
@@ -102,5 +99,4 @@ def load_config() -> Config:
         llm=llm,
         tts=tts,
         voices=voices,
-        system_prompt=_get("SYSTEM_PROMPT", DEFAULT_SYSTEM_PROMPT),
     )

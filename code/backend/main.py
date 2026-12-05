@@ -12,7 +12,8 @@ load_dotenv(Path(__file__).parent / ".env", override=True)
 from loguru import logger
 from pipecat.runner.run import app, main
 
-from app import admin, auth
+from app import admin, agents, auth
+from app.guard import RequireLogin
 from app.bot import bot  # noqa: F401 - the runner looks up `bot` in this module
 from app.config import load_config
 from app.db import init_db
@@ -29,6 +30,7 @@ if __name__ == "__main__":
     init_db()
     app.include_router(auth.router)
     app.include_router(admin.router)
-    app.add_middleware(auth.RequireLogin)
+    app.include_router(agents.router)
+    app.add_middleware(RequireLogin)
     sys.argv[1:1] = ["-t", "webrtc"]  # the only transport this bot supports
     main()

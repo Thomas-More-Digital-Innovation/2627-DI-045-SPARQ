@@ -46,7 +46,7 @@ export async function login(email: string, password: string): Promise<User> {
 /** Ends the session on the server; clears the local user even if that fails. */
 export async function logout() {
   try {
-    await send("POST", "/auth/logout");
+    await send("POST", "/auth/logout", {}); // a body, so it is sent as JSON (see app/guard.py)
   } finally {
     useAuth.getState().setUser(null);
   }
@@ -81,3 +81,34 @@ export async function changeUser(id: number, changes: Profile & { is_admin?: boo
   if (changed.email === useAuth.getState().user?.email) useAuth.getState().setUser(changed);
   return changed;
 }
+
+// --- Agents ----------------------------------------------------------------------
+
+export interface Agent {
+  id: number;
+  name: string;
+  role: string | null; // job title, e.g. "Career coach"
+  mine: boolean; // yours: you may change and delete it
+  can_share: boolean; // yours, and you are an admin
+  shared_with: number[] | null; // user ids, only for the owner
+  shared_by: string | null; // first name of the owner, for agents shared with you
+  system_prompt: string | null; // only for the owner
+  photo_url: string | null;
+}
+
+/** photo: a data URL to set it, "" to remove it, undefined to keep it. */
+export interface AgentChanges {
+  name?: string;
+  role?: string; // "" clears it
+  system_prompt?: string;
+  photo?: string;
+}
+
+export const listAgents = () => send<Agent[]>("GET", "/api/agents");
+/** Always the user's own, and private: an admin can share it afterwards. */
+export const createAgent = (agent: AgentChanges) => send<Agent>("POST", "/api/agents", agent);
+export const changeAgent = (id: number, changes: AgentChanges) => send<Agent>("PATCH", `/api/agents/${id}`, changes);
+export const deleteAgent = (id: number) => send<void>("DELETE", `/api/agents/${id}`);
+/** Admins, own agents: exactly these users may talk to it ([] = private again). */
+export const shareAgent = (id: number, userIds: number[]) =>
+  send<Agent>("PUT", `/api/agents/${id}/shares`, { user_ids: userIds });

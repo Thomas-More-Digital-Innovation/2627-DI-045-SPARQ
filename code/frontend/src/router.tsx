@@ -1,7 +1,8 @@
 import { createBrowserRouter, redirect } from "react-router";
 
 import { Layout } from "./components/Layout";
-import { fetchMe, listUsers } from "./lib/api";
+import { fetchMe, listAgents, listUsers } from "./lib/api";
+import { Agents, AgentsError } from "./pages/Agents";
 import { Login } from "./pages/Login";
 import { NotFound } from "./pages/NotFound";
 import { Manage } from "./pages/manage/Manage";
@@ -25,7 +26,8 @@ export const router = createBrowserRouter([
     // Every page below needs a logged-in user.
     loader: async () => ((await currentUser()) ? null : redirect("/login")),
     children: [
-      { index: true, Component: Talk },
+      { index: true, Component: Talk, loader: () => listAgents().catch(() => []) },
+      { path: "agents", Component: Agents, loader: listAgents, ErrorBoundary: AgentsError },
       { path: "settings", Component: Settings },
       {
         path: "manage",

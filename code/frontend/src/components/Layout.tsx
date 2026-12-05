@@ -1,4 +1,4 @@
-import { Link, Outlet, useNavigate } from "react-router";
+import { Link, NavLink, Outlet, useNavigate } from "react-router";
 
 import logo from "../assets/logo-dark.png";
 import { useT } from "../i18n";
@@ -7,14 +7,18 @@ import { client } from "../lib/pipecat";
 import { useAuth } from "../stores/auth";
 import { ghostButton } from "./ui";
 
+// The current page's link stays highlighted.
+const navLink = `${ghostButton} aria-[current=page]:bg-field aria-[current=page]:text-ink`;
+
 export function Layout() {
   const t = useT();
   const user = useAuth((s) => s.user);
   const navigate = useNavigate();
 
   async function signOut() {
+    // A failing disconnect (e.g. no conversation) must not stop the logout itself.
+    await client.disconnect().catch(() => {});
     try {
-      await client.disconnect();
       await logout();
     } finally {
       navigate("/login");
@@ -30,10 +34,13 @@ export function Layout() {
           </Link>
           {user && (
             <div className="flex items-center gap-2">
+              <NavLink to="/agents" className={navLink}>
+                {t.header.agents}
+              </NavLink>
               {user.is_admin && (
-                <Link to="/manage" className={ghostButton}>
+                <NavLink to="/manage" className={navLink}>
                   {t.manage.nav}
-                </Link>
+                </NavLink>
               )}
               <button onClick={signOut} className={ghostButton}>
                 {t.header.logout}
