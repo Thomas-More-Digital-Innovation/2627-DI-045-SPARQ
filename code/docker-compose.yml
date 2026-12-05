@@ -1,4 +1,4 @@
-# Frontend + backend (+ database, + TURN for audio). Providers and keys: backend/.env.
+# Frontend + backend (+ database, + TURN for audio). AI providers: Manage > AI connectors in the app.
 #   docker compose up --build   ->  http://localhost:3000
 # For local AI, also run docker-compose.ai.yml.
 # Ports are bound to 127.0.0.1: reachable from this machine only.

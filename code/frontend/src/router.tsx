@@ -1,10 +1,14 @@
 import { createBrowserRouter, redirect } from "react-router";
 
 import { Layout } from "./components/Layout";
-import { fetchMe, listAgents, listUsers } from "./lib/api";
+import {
+  fetchMe, getCatalog, getSummaryChoice, listAgents, listConnectorNames, listConnectors, listConversations, listUsers,
+} from "./lib/api";
 import { Agents, AgentsError } from "./pages/Agents";
+import { Conversations, ConversationsError } from "./pages/Conversations";
 import { Login } from "./pages/Login";
 import { NotFound } from "./pages/NotFound";
+import { Connectors, ConnectorsError } from "./pages/manage/Connectors";
 import { Manage } from "./pages/manage/Manage";
 import { Users, UsersError } from "./pages/manage/Users";
 import { Settings } from "./pages/Settings";
@@ -27,7 +31,24 @@ export const router = createBrowserRouter([
     loader: async () => ((await currentUser()) ? null : redirect("/login")),
     children: [
       { index: true, Component: Talk, loader: () => listAgents().catch(() => []) },
-      { path: "agents", Component: Agents, loader: listAgents, ErrorBoundary: AgentsError },
+      {
+        path: "agents",
+        Component: Agents,
+        loader: async () => {
+          const [agents, connectors] = await Promise.all([listAgents(), listConnectorNames()]);
+          return { agents, connectors };
+        },
+        ErrorBoundary: AgentsError,
+      },
+      {
+        path: "conversations",
+        Component: Conversations,
+        loader: async () => {
+          const [conversations, agents] = await Promise.all([listConversations(), listAgents()]);
+          return { conversations, agents };
+        },
+        ErrorBoundary: ConversationsError,
+      },
       { path: "settings", Component: Settings },
       {
         path: "manage",
@@ -41,6 +62,17 @@ export const router = createBrowserRouter([
             Component: Users,
             loader: listUsers,
             ErrorBoundary: UsersError,
+          },
+          {
+            path: "connectors",
+            Component: Connectors,
+            loader: async () => {
+              const [catalog, connectors, summary] = await Promise.all([
+                getCatalog(), listConnectors(), getSummaryChoice(),
+              ]);
+              return { catalog, connectors, summary };
+            },
+            ErrorBoundary: ConnectorsError,
           },
         ],
       },

@@ -1,7 +1,7 @@
 """The guard in front of every route: what may be reached, by whom.
 
 Only what Sparq uses gets through: /auth/*, and for a logged-in user /admin/* (which checks
-is_admin itself), /api/agents (which checks ownership itself), /start, and the WebRTC offer of
+is_admin itself), /api/agents (which checks ownership itself), /api/connectors, /api/conversations (own only), /start, and the WebRTC offer of
 a voice session that same user started. Everything else the Pipecat runner offers
 (/api/offer, /client, /docs, websockets, ...) is refused.
 
@@ -56,7 +56,9 @@ class RequireLogin:
         if user is None:
             return await JSONResponse({"detail": "Not logged in"}, 401)(scope, receive, send)
 
-        if path == "/api/agents" or path.startswith(("/admin/", "/api/agents/")):
+        if path in ("/api/agents", "/api/connectors", "/api/conversations") or path.startswith(
+            ("/admin/", "/api/agents/", "/api/conversations/")
+        ):
             return await self.app(scope, receive, send)
         offer = OFFER.fullmatch(path)
         if path == "/start" and method == "POST":
@@ -81,7 +83,7 @@ class RequireLogin:
             agent = await run_in_threadpool(agent_for_session, user, agent_id)
             if agent is None:
                 return await JSONResponse({"detail": "Choose an agent"}, 422)(scope, receive, send)
-            data["body"] = {"user": user.public(), "agent": agent}
+            data["body"] = {"user": {**user.public(), "id": user.id}, "agent": agent}
         raw = json.dumps(data).encode()
 
         async def receive() -> dict:

@@ -1,9 +1,9 @@
-"""Database: users, their login sessions and agents (PostgreSQL via SQLAlchemy)."""
+"""Database: users, their login sessions, agents and AI connectors (PostgreSQL via SQLAlchemy)."""
 
 import os
 from datetime import datetime
 
-from sqlalchemy import ForeignKey, LargeBinary, String, Text, create_engine, func, text
+from sqlalchemy import JSON, ForeignKey, Index, LargeBinary, String, Text, create_engine, func, inspect, text
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, relationship, sessionmaker
 
 engine = create_engine(
@@ -48,6 +48,53 @@ class LoginSession(Base):
     expires_at: Mapped[datetime]
 
 
+class Connector(Base):
+    """An AI service (LLM, STT or TTS) set up by an admin: a provider from app.providers
+    with its URL and API key, and the models (and TTS voices) agents may choose from. Agents choose one per kind; agents that do not
+    choose (or whose connector was deleted) use the kind's default."""
+
+    __tablename__ = "connectors"
+    __table_args__ = (Index("one_default_per_kind", "kind", unique=True, postgresql_where=text("is_default")),)
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    kind: Mapped[str] = mapped_column(String(3))  # llm, stt or tts
+    provider: Mapped[str] = mapped_column(String(40))  # a key of providers.PROVIDERS[kind]
+    name: Mapped[str] = mapped_column(String(60))
+    url: Mapped[str | None] = mapped_column(String(500))
+    models: Mapped[list | None] = mapped_column(JSON)  # allowed models; the first is the default
+    voices: Mapped[list | None] = mapped_column(JSON)  # TTS: allowed voices
+    secret: Mapped[bytes | None] = mapped_column(LargeBinary)  # the API key, encrypted (app.connectors)
+    is_default: Mapped[bool] = mapped_column(default=False)
+
+
+class Setting(Base):
+    """App-wide settings by key, e.g. "summary": which LLM connector and model summarise."""
+
+    __tablename__ = "settings"
+
+    key: Mapped[str] = mapped_column(String(40), primary_key=True)
+    value: Mapped[dict] = mapped_column(JSON)
+
+
+class Conversation(Base):
+    """A finished conversation: only who, with which agent, when, and a summary.
+    What was said is never stored (app.bot summarises it, then forgets it)."""
+
+    __tablename__ = "conversations"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    agent_id: Mapped[int | None] = mapped_column(ForeignKey("agents.id", ondelete="SET NULL"))
+    agent_name: Mapped[str] = mapped_column(String(60))  # kept when the agent is deleted
+    started_at: Mapped[datetime]
+    ended_at: Mapped[datetime]
+    summary: Mapped[str | None] = mapped_column(Text)  # None: summarising failed
+
+
+def _connector_column():
+    return mapped_column(ForeignKey("connectors.id", ondelete="SET NULL"))
+
+
 class Agent(Base):
     """Someone to talk to: a name, a photo and a system prompt. Private to its owner, unless
     the owner is an admin who shared it with chosen users (AgentShare).
@@ -64,6 +111,13 @@ class Agent(Base):
     photo: Mapped[bytes | None] = mapped_column(LargeBinary, deferred=True)  # loaded only when served
     photo_type: Mapped[str | None] = mapped_column(String(20))
     updated_at: Mapped[datetime] = mapped_column(server_default=func.now(), onupdate=func.now())
+    # None: the default connector of that kind.
+    llm_connector_id: Mapped[int | None] = _connector_column()
+    stt_connector_id: Mapped[int | None] = _connector_column()
+    tts_connector_id: Mapped[int | None] = _connector_column()
+    models: Mapped[dict | None] = mapped_column(JSON)  # kind -> one of its connector's models
+    language: Mapped[str] = mapped_column(String(8), server_default="en")  # what it speaks and hears
+    voice: Mapped[str | None] = mapped_column(String(200))  # one of the TTS connector's voices
 
     owner: Mapped[User | None] = relationship(lazy="joined")
     shares: Mapped[list["AgentShare"]] = relationship(lazy="selectin", cascade="all, delete-orphan")
@@ -78,13 +132,45 @@ class AgentShare(Base):
     user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), primary_key=True, index=True)
 
 
-def init_db():
+def init_db() -> bool:
     """Create missing tables. No migrations yet: create_all never changes an existing table,
-    so columns added later are added here (idempotent)."""
+    so columns added later are added here (idempotent).
+    Returns whether the connectors table is new (then app.connectors seeds it)."""
+    new_connectors = not inspect(engine).has_table("connectors")
     Base.metadata.create_all(engine)
     with engine.begin() as db:
         db.execute(text("ALTER TABLE users ADD COLUMN IF NOT EXISTS language VARCHAR(8) NOT NULL DEFAULT 'en'"))
         db.execute(text("ALTER TABLE agents ADD COLUMN IF NOT EXISTS role VARCHAR(80)"))
+        db.execute(text("ALTER TABLE agents ADD COLUMN IF NOT EXISTS models JSON"))
+        db.execute(text("ALTER TABLE connectors ADD COLUMN IF NOT EXISTS models JSON"))
+        db.execute(text("ALTER TABLE agents DROP COLUMN IF EXISTS voices"))  # now one voice
+        db.execute(text("ALTER TABLE agents ADD COLUMN IF NOT EXISTS voice VARCHAR(200)"))
+        if not db.scalar(text(
+            "SELECT 1 FROM information_schema.columns WHERE table_name = 'agents' AND column_name = 'language'"
+        )):
+            # Agents used to speak the user's language: they keep their owner's.
+            db.execute(text("ALTER TABLE agents ADD COLUMN language VARCHAR(8) NOT NULL DEFAULT 'en'"))
+            db.execute(text("UPDATE agents a SET language = u.language FROM users u WHERE u.id = a.owner_id"))
+        # A voice per language became a list of allowed voices (chosen per agent).
+        db.execute(text(
+            "UPDATE connectors SET voices = (SELECT json_agg(value) FROM json_each_text(voices)) "
+            "WHERE json_typeof(voices) = 'object'"
+        ))
+        # One model per connector became a list of allowed models.
+        db.execute(text("""
+            DO $$ BEGIN
+              IF EXISTS (SELECT 1 FROM information_schema.columns
+                         WHERE table_name = 'connectors' AND column_name = 'model') THEN
+                UPDATE connectors SET models = json_build_array(model) WHERE model IS NOT NULL;
+                ALTER TABLE connectors DROP COLUMN model;
+              END IF;
+            END $$;
+        """))
+        for kind in ("llm", "stt", "tts"):
+            db.execute(text(
+                f"ALTER TABLE agents ADD COLUMN IF NOT EXISTS {kind}_connector_id INTEGER "
+                "REFERENCES connectors(id) ON DELETE SET NULL"
+            ))
         db.execute(text(
             "UPDATE agents SET owner_id = (SELECT id FROM users WHERE is_admin ORDER BY id LIMIT 1) "
             "WHERE owner_id IS NULL"
@@ -102,3 +188,4 @@ def init_db():
               END IF;
             END $$;
         """))
+    return new_connectors

@@ -1,5 +1,11 @@
-"""The voice pipeline: microphone -> STT -> LLM (with tools) -> TTS -> speaker."""
+"""The voice pipeline: microphone -> STT -> LLM (with tools) -> TTS -> speaker.
 
+What is said stays in memory: when the session ends the agent's LLM summarises it,
+only the summary is stored (app.conversations), and the logs never contain it."""
+
+import asyncio
+import os
+import sys
 from datetime import datetime
 
 import aiohttp
@@ -18,14 +24,17 @@ from pipecat.runner.utils import create_transport
 from pipecat.transports.base_transport import BaseTransport, TransportParams
 from pipecat.workers.runner import WorkerRunner
 
-from app.config import DEFAULT_LANGUAGE, LANGUAGES, Config, language_name, load_config
-from app.services import create_llm, create_stt, create_tts
+from app.config import DEFAULT_LANGUAGE, LANGUAGES, language_name
+from app.auth import now
+from app.connectors import session_settings
+from app.conversations import summarise_and_save
+from app.providers import Settings, create
 from app.tools import TOOLS
 
 
 def build_worker(
     transport: BaseTransport,
-    config: Config,
+    services: dict[str, Settings],
     language: str,
     agent: dict,
     http: aiohttp.ClientSession,
@@ -36,13 +45,14 @@ def build_worker(
         context,
         user_params=LLMUserAggregatorParams(vad_analyzer=SileroVADAnalyzer()),
     )
+    llm = create("llm", services["llm"], language, http, agent_prompt(agent))
     pipeline = Pipeline(
         [
             transport.input(),
-            create_stt(config, language),
+            create("stt", services["stt"], language, http),
             user_aggregator,
-            create_llm(config, language, agent_prompt(agent)),
-            create_tts(config, language, http),
+            llm,
+            create("tts", services["tts"], language, http),
             transport.output(),
             assistant_aggregator,
         ]
@@ -54,6 +64,13 @@ def build_worker(
     return worker, context
 
 
+def private_logs():
+    """The Pipecat runner logs at DEBUG, which includes what is said (transcripts, the text
+    sent to TTS). Conversations are never stored, so: INFO and up only (LOG_LEVEL in .env)."""
+    logger.remove()
+    logger.add(sys.stderr, level=os.getenv("LOG_LEVEL", "INFO").upper())
+
+
 def first_name(body) -> str:
     """The logged-in user's first name, added to the session by app.auth (from the database)."""
     user = body.get("user") if isinstance(body, dict) else None
@@ -61,10 +78,9 @@ def first_name(body) -> str:
     return " ".join(name.split())[:50] if isinstance(name, str) else ""
 
 
-def session_language(body) -> str:
-    """The language from the user's settings (added by app.auth), else the default."""
-    user = body.get("user") if isinstance(body, dict) else None
-    language = user.get("language") if isinstance(user, dict) else None
+def session_language(agent: dict) -> str:
+    """The agent's language: an agent always speaks (and listens in) one language."""
+    language = agent.get("language")
     return language if language in LANGUAGES else DEFAULT_LANGUAGE
 
 
@@ -89,14 +105,16 @@ async def bot(runner_args: RunnerArguments):
 
 
 async def run_session(runner_args: RunnerArguments, http: aiohttp.ClientSession):
-    config = load_config()
     transport = await create_transport(
         runner_args,
         {"webrtc": lambda: TransportParams(audio_in_enabled=True, audio_out_enabled=True)},
     )
-    language = session_language(runner_args.body)
     agent = session_agent(runner_args.body)
-    worker, context = build_worker(transport, config, language, agent, http)
+    language = session_language(agent)
+    # The agent's connectors (or the defaults) with their API keys, models and voice.
+    services = await asyncio.to_thread(session_settings, agent, language)
+    worker, context = build_worker(transport, services, language, agent, http)
+    started_at = now()
     runner = WorkerRunner(handle_sigint=runner_args.handle_sigint)
     await runner.add_workers(worker)
 
@@ -121,3 +139,6 @@ async def run_session(runner_args: RunnerArguments, http: aiohttp.ClientSession)
         await runner.cancel()
 
     await runner.run()
+    # The pipeline has stopped; what was said is summarised (by the summary LLM), then forgotten.
+    user = runner_args.body.get("user") or {}
+    await summarise_and_save(context, language, http, user.get("id"), agent, started_at)

@@ -94,7 +94,14 @@ export interface Agent {
   shared_by: string | null; // first name of the owner, for agents shared with you
   system_prompt: string | null; // only for the owner
   photo_url: string | null;
+  connectors: AgentConnectors | null; // only for the owner
+  models: Partial<Record<ConnectorKind, string>> | null; // only for the owner; missing: connector's first
+  language: Language; // the agent speaks and listens in this language
+  voice: string | null; // only for the owner; null: the default
 }
+
+/** Per kind the chosen connector id; null = the default. */
+export type AgentConnectors = Record<ConnectorKind, number | null>;
 
 /** photo: a data URL to set it, "" to remove it, undefined to keep it. */
 export interface AgentChanges {
@@ -102,6 +109,10 @@ export interface AgentChanges {
   role?: string; // "" clears it
   system_prompt?: string;
   photo?: string;
+  connectors?: AgentConnectors;
+  models?: Partial<Record<ConnectorKind, string>>; // one of the connector's models; "" = its first
+  language?: Language;
+  voice?: string; // one of the TTS connector's voices; "" = the default
 }
 
 export const listAgents = () => send<Agent[]>("GET", "/api/agents");
@@ -112,3 +123,81 @@ export const deleteAgent = (id: number) => send<void>("DELETE", `/api/agents/${i
 /** Admins, own agents: exactly these users may talk to it ([] = private again). */
 export const shareAgent = (id: number, userIds: number[]) =>
   send<Agent>("PUT", `/api/agents/${id}/shares`, { user_ids: userIds });
+
+// --- Conversations ---------------------------------------------------------------
+
+/** A past conversation: only its summary is kept, never what was said. */
+export interface Conversation {
+  id: number;
+  agent_id: number | null; // null: the agent was deleted
+  agent_name: string;
+  started_at: string; // ISO, UTC
+  ended_at: string;
+  summary: string | null; // null: no summary could be made
+}
+
+export const listConversations = () => send<Conversation[]>("GET", "/api/conversations");
+export const deleteConversation = (id: number) => send<void>("DELETE", `/api/conversations/${id}`);
+
+// --- AI connectors ---------------------------------------------------------------
+
+export const CONNECTOR_KINDS = ["llm", "stt", "tts"] as const;
+export type ConnectorKind = (typeof CONNECTOR_KINDS)[number];
+
+/** What an agent can choose from (everyone logged in). */
+export interface ConnectorName {
+  id: number;
+  kind: ConnectorKind;
+  name: string;
+  is_default: boolean;
+  models: string[]; // allowed; the first is the default
+  voices: string[]; // TTS: allowed
+}
+export const listConnectorNames = () => send<ConnectorName[]>("GET", "/api/connectors");
+
+/** A provider from the backend's catalog: which fields its connectors need. */
+export interface Provider {
+  id: string;
+  label: string;
+  key: boolean;
+  url: boolean;
+  url_required: boolean;
+  default_url: string | null;
+  model: boolean; // models can be set
+  default_model: string | null;
+  voices: Record<string, string> | null; // TTS: default voice per language
+  needs_voices: boolean;
+}
+export interface Catalog {
+  providers: Record<ConnectorKind, Provider[]>;
+}
+
+export interface Connector extends ConnectorName {
+  provider: string;
+  url: string | null;
+  has_key: boolean; // the key itself never comes back
+}
+/** api_key: empty or left out keeps the current key. url: "" clears it. */
+export interface ConnectorChanges {
+  name?: string;
+  url?: string;
+  models?: string[]; // allowed for agents; the first is the default
+  voices?: string[]; // TTS: allowed for agents
+  api_key?: string;
+  is_default?: boolean;
+}
+
+export const getCatalog = () => send<Catalog>("GET", "/admin/connectors/providers");
+export const listConnectors = () => send<Connector[]>("GET", "/admin/connectors");
+export const createConnector = (connector: ConnectorChanges & { kind: ConnectorKind; provider: string }) =>
+  send<Connector>("POST", "/admin/connectors", connector);
+export const changeConnector = (id: number, changes: ConnectorChanges) =>
+  send<Connector>("PATCH", `/admin/connectors/${id}`, changes);
+/** Which LLM connector and model summarise every conversation (null: the default LLM, its first model). */
+export interface SummaryChoice {
+  connector_id: number | null;
+  model: string | null;
+}
+export const getSummaryChoice = () => send<SummaryChoice>("GET", "/admin/connectors/summary");
+export const setSummaryChoice = (choice: SummaryChoice) => send<SummaryChoice>("PUT", "/admin/connectors/summary", choice);
+export const deleteConnector = (id: number) => send<void>("DELETE", `/admin/connectors/${id}`);

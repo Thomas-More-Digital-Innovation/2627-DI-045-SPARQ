@@ -1,12 +1,14 @@
-import { useEffect, useState, type FormEvent } from "react";
+import { useEffect, useState, type FormEvent, type ReactNode } from "react";
 import { useLoaderData, useRevalidator } from "react-router";
 
 import { AgentAvatar } from "../components/AgentAvatar";
+import { LanguageSelect } from "../components/LanguageSelect";
 import { SearchInput } from "../components/SearchInput";
 import { ghostButton, input, primaryButton } from "../components/ui";
-import { useT } from "../i18n";
+import { LANGUAGES, useLanguage, useT, type Language } from "../i18n";
 import {
-  ApiError, changeAgent, createAgent, deleteAgent, listUsers, shareAgent, type Agent, type ManagedUser,
+  ApiError, CONNECTOR_KINDS, changeAgent, createAgent, deleteAgent, listUsers, shareAgent,
+  type Agent, type AgentConnectors, type ConnectorKind, type ConnectorName, type ManagedUser,
 } from "../lib/api";
 import { toPhoto } from "../lib/photo";
 import { matches } from "../lib/search";
@@ -21,7 +23,8 @@ export function AgentsError() {
 /** Agents: your own (private unless you are an admin and share them) and those shared with you. */
 export function Agents() {
   const t = useT().agents;
-  const all = useLoaderData<Agent[]>(); // own first, then those shared with you (from the backend)
+  // Agents: own first, then those shared with you. Connectors: what an agent can use.
+  const { agents: all, connectors } = useLoaderData<{ agents: Agent[]; connectors: ConnectorName[] }>();
   const [editing, setEditing] = useState<Agent | "new" | null>(null);
   const [query, setQuery] = useState("");
   const agents = all.filter((a) => matches(query, a.name, a.system_prompt));
@@ -39,13 +42,13 @@ export function Agents() {
         )}
       </div>
 
-      {editing === "new" && <AgentForm onDone={() => setEditing(null)} />}
+      {editing === "new" && <AgentForm connectors={connectors} onDone={() => setEditing(null)} />}
 
       <ul className="grid gap-4">
         {agents.map((agent) =>
           editing !== "new" && editing?.id === agent.id ? (
             <li key={agent.id}>
-              <AgentForm agent={agent} onDone={() => setEditing(null)} />
+              <AgentForm agent={agent} connectors={connectors} onDone={() => setEditing(null)} />
             </li>
           ) : (
             <AgentCard key={agent.id} agent={agent} onEdit={() => setEditing(agent)} />
@@ -88,7 +91,7 @@ function AgentCard({ agent, onEdit }: { agent: Agent; onEdit: () => void }) {
           )}
           {agent.shared_by && <span className={badge}>{t.sharedBy.replace("{name}", agent.shared_by)}</span>}
         </p>
-        {agent.role && <p className="text-sm text-ink/80">{agent.role}</p>}
+        <p className="text-sm text-ink/80">{[agent.role, LANGUAGES[agent.language]].filter(Boolean).join(" · ")}</p>
         <p className="line-clamp-2 text-sm text-muted">{agent.system_prompt ?? t.sharedWithYou}</p>
       </div>
       {confirming ? (
@@ -199,8 +202,9 @@ function SharePanel({ agent, onDone }: { agent: Agent; onDone: () => void }) {
   );
 }
 
-function AgentForm({ agent, onDone }: { agent?: Agent; onDone: () => void }) {
+function AgentForm({ agent, connectors, onDone }: { agent?: Agent; connectors: ConnectorName[]; onDone: () => void }) {
   const t = useT().agents;
+  const language = useLanguage((s) => s.language); // a new agent: the app's language
   const { revalidate } = useRevalidator();
   // undefined: keep the current photo; "": remove it; a data URL: the new photo.
   const [photo, setPhoto] = useState<string | undefined>(undefined);
@@ -228,6 +232,14 @@ function AgentForm({ agent, onDone }: { agent?: Agent; onDone: () => void }) {
       role: String(form.get("role")),
       system_prompt: String(form.get("system_prompt")),
       photo,
+      // "" = the default of that kind
+      connectors: Object.fromEntries(
+        CONNECTOR_KINDS.map((kind) => [kind, Number(form.get(`connector_${kind}`)) || null]),
+      ) as AgentConnectors,
+      // A select that is not shown (nothing to choose) sends "": the default.
+      models: Object.fromEntries(CONNECTOR_KINDS.map((kind) => [kind, String(form.get(`model_${kind}`) ?? "")])),
+      language: String(form.get("language")) as Language,
+      voice: String(form.get("voice") ?? ""),
     };
     setBusy(true);
     setError(null);
@@ -284,6 +296,14 @@ function AgentForm({ agent, onDone }: { agent?: Agent; onDone: () => void }) {
         <span className="px-1 text-sm text-muted">{t.promptHint}</span>
       </label>
 
+      <label className="flex flex-col gap-2">
+        <span className="px-1 text-sm font-medium">{t.language}</span>
+        <LanguageSelect name="language" defaultValue={agent?.language ?? language} className="self-start" />
+        <span className="px-1 text-sm text-muted">{t.languageHint}</span>
+      </label>
+
+      <ConnectorFields agent={agent} connectors={connectors} />
+
       {error && <p role="alert" className="text-sm text-flame">{error}</p>}
 
       <div className="flex gap-2">
@@ -291,5 +311,66 @@ function AgentForm({ agent, onDone }: { agent?: Agent; onDone: () => void }) {
         <button type="button" className={ghostButton} onClick={onDone}>{t.cancel}</button>
       </div>
     </form>
+  );
+}
+
+/** Per kind: which connector, and of what it allows the model and (TTS) a voice per language. */
+function ConnectorFields({ agent, connectors }: { agent?: Agent; connectors: ConnectorName[] }) {
+  const all = useT();
+  const t = all.agents;
+  const [chosen, setChosen] = useState(
+    () => Object.fromEntries(CONNECTOR_KINDS.map((k) => [k, String(agent?.connectors?.[k] ?? "")])) as Record<ConnectorKind, string>,
+  );
+  // A saved choice the connector no longer allows shows as the default.
+  const keep = (value: string | undefined, allowed: string[]) => (value && allowed.includes(value) ? value : "");
+
+  return (
+    <fieldset>
+      <legend className="mb-2 px-1 text-sm font-medium">{t.connectors}</legend>
+      <div className="grid gap-4 sm:grid-cols-3">
+        {CONNECTOR_KINDS.map((kind) => {
+          const options = connectors.filter((c) => c.kind === kind);
+          const fallback = options.find((c) => c.is_default) ?? options[0];
+          const current = options.find((c) => String(c.id) === chosen[kind]) ?? fallback;
+          return (
+            <div key={kind} className="flex flex-col gap-2">
+              <Small label={all.connectors.kinds[kind]}>
+                <select className={input} name={`connector_${kind}`} value={chosen[kind]}
+                  onChange={(e) => setChosen({ ...chosen, [kind]: e.target.value })}>
+                  <option value="">{t.useDefault.replace("{name}", fallback?.name ?? "–")}</option>
+                  {options.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
+                </select>
+              </Small>
+              {current && current.models.length > 1 && (
+                <Small label={t.model}>
+                  <select key={current.id} className={input} name={`model_${kind}`}
+                    defaultValue={keep(agent?.models?.[kind], current.models)}>
+                    <option value="">{t.standard} ({current.models[0]})</option>
+                    {current.models.map((m) => <option key={m} value={m}>{m}</option>)}
+                  </select>
+                </Small>
+              )}
+              {kind === "tts" && current && current.voices.length > 1 && (
+                <Small label={t.voice}>
+                  <select key={current.id} className={input} name="voice" defaultValue={keep(agent?.voice ?? undefined, current.voices)}>
+                    <option value="">{t.standard}</option>
+                    {current.voices.map((v) => <option key={v} value={v}>{v}</option>)}
+                  </select>
+                </Small>
+              )}
+            </div>
+          );
+        })}
+      </div>
+    </fieldset>
+  );
+}
+
+function Small({ label, children }: { label: string; children: ReactNode }) {
+  return (
+    <label className="flex flex-col gap-1.5">
+      <span className="px-1 text-xs text-muted">{label}</span>
+      {children}
+    </label>
   );
 }

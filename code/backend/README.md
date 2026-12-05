@@ -24,31 +24,35 @@ cd code/frontend && npm install && npm run dev   # http://localhost:5173
 
 ## Configure
 
-All settings are explained in [.env.example](.env.example). Choose a provider per part and fill in only the keys of the cloud providers you use. Each user talks in their own language (English or Dutch, set in Settings or by an admin; default English). When you change `TTS_PROVIDER`, set a voice per language (`TTS_VOICE_EN`, `TTS_VOICE_NL`). To add a language, see `LANGUAGES` in `app/config.py` and `frontend/src/i18n.ts`. Models and voice of the local AI are also set in `docker-compose.ai.yml`; keep both in sync.
+All settings are explained in [.env.example](.env.example); `CONNECTOR_SECRET` is required. The AI services are **connectors**, set up by admins in the app (Manage > AI connectors): per kind (LLM, STT, TTS) a provider, its URL and API key, and the models and voices agents may use. A new database starts with the local Whisper, Ollama and Piper of `docker-compose.ai.yml` as defaults; admins can delete them. Each agent chooses a connector per kind (or the default), a model, its language and one voice. The user's language (Settings) is the language of the app. To add a language, see `LANGUAGES` in `app/config.py` and `frontend/src/i18n.ts`.
 
 ## Code
 
 ```
 main.py            entry point: checks config, creates tables, adds login, starts the server
-app/config.py      settings from .env
-app/services.py    STT / LLM / TTS per provider
+app/config.py      languages and the rules every agent gets
+app/providers.py   the Pipecat providers a connector can use, and how each is built
+app/conversations.py /api/conversations: per conversation a summary, made by the agent's LLM at the end
+app/connectors.py  /admin/connectors (admins) and /api/connectors: AI services, encrypted keys
 app/bot.py         the voice pipeline per session
 app/tools/         actions the assistant can take
-app/db.py          users and login sessions
+app/db.py          users, login sessions, agents, connectors
 app/auth.py        /auth/login, /auth/logout, /auth/me (GET, PATCH)
 app/admin.py       /admin/users: list, create, change, delete (admins only)
 app/agents.py      /api/agents: private and shared agents, their photos, who may use or change them
-app/guard.py       the guard in front of every route; adds user, language and agent to /start
+app/guard.py       the guard in front of every route; adds user and agent to /start
 app/cli.py         create the first admin
 ```
 
 - **Actions:** add a module to `app/tools/` and list its function in `TOOLS` in `app/tools/__init__.py`.
-- **Providers:** see the note at the top of `app/services.py`.
+- **Providers:** add an entry to `PROVIDERS` in `app/providers.py`; the admin screen follows.
 - **Database changes:** tables are created at startup, there are no migrations yet. Changing an existing column needs a manual `ALTER TABLE` (or add Alembic).
 
 ## Security
 
-- Only `/auth/*`, `/admin/*` (admins only), `/api/agents` (checks ownership), `/start` and the offer of your own voice session are reachable; every other route of the Pipecat runner is refused, WebSockets included. The bot gets the user, their language and the agent from the database, never from the client; the client only names an agent, and may only use shared ones and its own.
+- Only `/auth/*`, `/admin/*` (admins only), `/api/agents` (checks ownership), `/api/connectors` (names only), `/start` and the offer of your own voice session are reachable; every other route of the Pipecat runner is refused, WebSockets included. The bot gets the user and the agent from the database, never from the client; the client only names an agent, and may only use shared ones and its own.
+- Connector API keys are encrypted (Fernet, `CONNECTOR_SECRET`) and never sent back to the browser; the bot reads them from the database, they are not part of the session data. A connector URL is the admin's choice and may point anywhere the backend can reach, so only give admin rights to trusted people. Models and voices an agent uses must be allowed by its connector.
+- Conversations are never stored: what is said stays in memory during the session; at the end the agent's LLM summarises it and only the summary is saved (visible to that user only, who can delete it). The logs run at INFO (`LOG_LEVEL`), because Pipecat's DEBUG logs contain what is said.
 - Agent photos: at most 1 MB, JPEG/PNG/WebP, recognised by their bytes (not by name or declared type); served only to users who may use the agent.
 - Changes (POST, PUT, PATCH) must be sent as JSON, so another site, even another port on localhost, cannot make a logged-in browser change anything. Paths with `.` or `..` segments are refused (nginx forwards paths as sent).
 - Admins cannot demote or delete themselves, so there is always an admin left. Deleting a user logs them out at once.

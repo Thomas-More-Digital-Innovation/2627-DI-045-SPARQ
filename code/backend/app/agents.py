@@ -16,8 +16,10 @@ from fastapi import APIRouter, Depends, HTTPException, Response
 from pydantic import BaseModel, Field, StringConstraints
 from sqlalchemy import or_, select
 
-from app.auth import current_user
-from app.db import Agent, AgentShare, Session, User
+from app.auth import LanguageCode, current_user
+from app.config import DEFAULT_LANGUAGE
+from app.db import Agent, AgentShare, Connector, Session, User
+from app.providers import KINDS
 
 MAX_PHOTO = 1024 * 1024  # bytes; the frontend scales photos down to 512 px first
 
@@ -43,7 +45,19 @@ def agent_for_session(user: User, agent_id) -> dict | None:
         return None
     with Session() as db:
         agent = db.scalar(select(Agent).where(Agent.id == agent_id, visible(user)))
-        return {"name": agent.name, "role": agent.role, "system_prompt": agent.system_prompt} if agent else None
+        if agent is None:
+            return None
+        return {
+            "id": agent.id,
+            "name": agent.name,
+            "role": agent.role,
+            "system_prompt": agent.system_prompt,
+            # Only ids: the bot loads the connectors (and their keys) itself.
+            "connectors": {kind: getattr(agent, f"{kind}_connector_id") for kind in KINDS},
+            "models": agent.models or {},
+            "language": agent.language,
+            "voice": agent.voice,
+        }
 
 
 def _public(user: User, agent: Agent) -> dict:
@@ -59,6 +73,11 @@ def _public(user: User, agent: Agent) -> dict:
         "shared_by": None if mine or agent.owner is None else agent.owner.first_name,
         # Only for the owner: the prompt of a shared agent is the owner's business.
         "system_prompt": agent.system_prompt if mine else None,
+        # Only for the owner: the chosen connector per kind (None: the default).
+        "connectors": {kind: getattr(agent, f"{kind}_connector_id") for kind in KINDS} if mine else None,
+        "models": (agent.models or {}) if mine else None,
+        "language": agent.language,
+        "voice": agent.voice if mine else None,
         # The version makes browsers fetch a changed photo instead of their cached copy.
         "photo_url": f"/api/agents/{agent.id}/photo?v={int(agent.updated_at.timestamp())}" if agent.photo_type else None,
     }
@@ -86,6 +105,7 @@ def photo(agent_id: int, user: User = Depends(current_user)):
 
 Text = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1)]
 Role = Annotated[str, StringConstraints(strip_whitespace=True, max_length=80)]  # "" clears it
+Model = Annotated[str, StringConstraints(strip_whitespace=True, max_length=200)]
 
 
 class AgentChanges(BaseModel):
@@ -94,6 +114,12 @@ class AgentChanges(BaseModel):
     system_prompt: Annotated[Text, StringConstraints(max_length=4000)] | None = None
     # A data URL ("data:image/png;base64,...") to set the photo, "" to remove it.
     photo: str | None = None
+    # Per kind (llm, stt, tts) a connector id, or None for the default. Kinds left out stay.
+    connectors: dict[str, int | None] | None = None
+    # Per kind one of the connector's allowed models ("" = its first). Replaces all when given.
+    models: dict[str, Model] | None = None
+    language: LanguageCode | None = None
+    voice: Model | None = None  # one of the TTS connector's voices; "" = the default
 
 
 class NewAgent(BaseModel):
@@ -103,6 +129,10 @@ class NewAgent(BaseModel):
     role: Role | None = None
     system_prompt: Annotated[Text, StringConstraints(max_length=4000)]
     photo: str | None = None
+    connectors: dict[str, int | None] | None = None
+    models: dict[str, Model] | None = None
+    language: LanguageCode = DEFAULT_LANGUAGE
+    voice: Model | None = None
 
 
 def _set_photo(agent: Agent, data_url: str | None):
@@ -121,11 +151,49 @@ def _set_photo(agent: Agent, data_url: str | None):
     agent.photo, agent.photo_type = data, kind
 
 
+def _set_connectors(db, agent: Agent, chosen: dict[str, int | None] | None):
+    for kind, connector_id in (chosen or {}).items():
+        if kind not in KINDS:
+            raise HTTPException(422, f"Connector kinds: {', '.join(KINDS)}")
+        if connector_id is not None and db.scalar(
+            select(Connector.id).where(Connector.id == connector_id, Connector.kind == kind)
+        ) is None:
+            raise HTTPException(422, f"Unknown {kind.upper()} connector")
+        setattr(agent, f"{kind}_connector_id", connector_id)
+
+
+def _connector(db, agent: Agent, kind: str) -> Connector | None:
+    """The agent's connector of this kind, else the default."""
+    connector_id = getattr(agent, f"{kind}_connector_id")
+    if connector_id:
+        return db.get(Connector, connector_id)
+    return db.scalar(select(Connector).where(Connector.kind == kind, Connector.is_default))
+
+
+def _set_models_and_voice(db, agent: Agent, models: dict | None, voice: str | None):
+    """After _set_connectors: only what the chosen connectors allow."""
+    if models is not None:
+        chosen = {kind: model for kind, model in models.items() if model}
+        for kind, model in chosen.items():
+            connector = _connector(db, agent, kind) if kind in KINDS else None
+            if connector is None or model not in (connector.models or []):
+                raise HTTPException(422, f"Model {model} is not allowed for {kind}")
+        agent.models = chosen or None
+    if voice is not None:
+        connector = _connector(db, agent, "tts")
+        if voice and (connector is None or voice not in (connector.voices or [])):
+            raise HTTPException(422, f"Voice {voice} is not allowed")
+        agent.voice = voice or None
+
+
 @router.post("", status_code=201)
 def create_agent(body: NewAgent, user: User = Depends(current_user)):
-    agent = Agent(owner_id=user.id, name=body.name, role=body.role or None, system_prompt=body.system_prompt)
+    agent = Agent(owner_id=user.id, name=body.name, role=body.role or None, system_prompt=body.system_prompt,
+                  language=body.language)
     _set_photo(agent, body.photo)
     with Session() as db:
+        _set_connectors(db, agent, body.connectors)
+        _set_models_and_voice(db, agent, body.models, body.voice)
         db.add(agent)
         db.commit()
         db.refresh(agent)
@@ -151,6 +219,10 @@ def change_agent(agent_id: int, changes: AgentChanges, user: User = Depends(curr
         if changes.role is not None:
             agent.role = changes.role or None
         _set_photo(agent, changes.photo)
+        _set_connectors(db, agent, changes.connectors)
+        if changes.language is not None:
+            agent.language = changes.language
+        _set_models_and_voice(db, agent, changes.models, changes.voice)
         agent.updated_at = datetime.now()  # also when only the photo changed: new photo URL
         db.commit()
         db.refresh(agent)

@@ -1,8 +1,16 @@
 import { Section } from "../../components/Section";
 import { useT } from "../../i18n";
 
-/** Admin area: one tab per part (for now: users). */
+/** Admin area: one tab per part (users, AI connectors). */
 export function Manage() {
-  const t = useT().manage;
-  return <Section title={t.title} tabs={[{ to: "/manage/users", label: t.users }]} />;
+  const t = useT();
+  return (
+    <Section
+      title={t.manage.title}
+      tabs={[
+        { to: "/manage/users", label: t.manage.users },
+        { to: "/manage/connectors", label: t.connectors.tab },
+      ]}
+    />
+  );
 }

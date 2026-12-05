@@ -34,6 +34,9 @@ export function Layout() {
           </Link>
           {user && (
             <div className="flex items-center gap-2">
+              <NavLink to="/conversations" className={navLink}>
+                {t.header.conversations}
+              </NavLink>
               <NavLink to="/agents" className={navLink}>
                 {t.header.agents}
               </NavLink>
