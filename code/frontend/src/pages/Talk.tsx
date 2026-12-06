@@ -212,7 +212,7 @@ function VoiceBar(props: {
   const ready = state === "ready";
 
   return (
-    <div className="fixed inset-x-0 bottom-0 bg-gradient-to-t from-canvas via-canvas/90 to-transparent px-5 pt-10 pb-6">
+    <div className="fixed inset-x-0 bottom-[calc(3.75rem+max(0.5rem,env(safe-area-inset-bottom)))] bg-gradient-to-t md:bottom-0 from-canvas via-canvas/90 to-transparent px-5 pt-10 pb-6">
       <div className="mx-auto flex max-w-md flex-col items-center gap-3">
         {error && (
           <p role="alert" className="text-sm text-flame">

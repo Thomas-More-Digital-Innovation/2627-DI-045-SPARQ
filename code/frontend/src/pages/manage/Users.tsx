@@ -1,15 +1,14 @@
 import { useState, type FormEvent } from "react";
 import { useLoaderData, useRevalidator } from "react-router";
 
+import { TrashIcon } from "../../components/icons";
 import { LanguageSelect } from "../../components/LanguageSelect";
 import { SearchInput } from "../../components/SearchInput";
-import { ghostButton, input, primaryButton } from "../../components/ui";
+import { card, dangerButton, ghostButton, iconButton, input, primaryButton } from "../../components/ui";
 import { useT, type Language } from "../../i18n";
 import { ApiError, changeUser, createUser, deleteUser, type ManagedUser, type NewUser } from "../../lib/api";
 import { matches } from "../../lib/search";
 import { useAuth } from "../../stores/auth";
-
-const card = "rounded-[2rem] bg-white shadow-[0_20px_60px_-20px_rgb(29_27_34/0.15)]";
 
 export function Users() {
   const t = useT().manage;
@@ -67,12 +66,13 @@ function UserRow({ user }: { user: ManagedUser }) {
   }
 
   return (
-    <li className="flex flex-wrap items-center gap-x-4 gap-y-3 border-b border-line px-6 py-4 last:border-b-0">
-      <span className="flex size-10 shrink-0 items-center justify-center rounded-full bg-lavender-soft text-sm font-medium">
+    <li className="flex flex-wrap items-center gap-x-4 gap-y-3 border-b border-line px-5 py-4 last:border-b-0 sm:px-6">
+      <span className="flex size-10 shrink-0 items-center justify-center rounded-full bg-lavender-soft text-sm font-medium text-lavender-deep">
         {user.first_name[0]}
         {user.last_name[0]}
       </span>
-      <div className="min-w-0 flex-1">
+      {/* On phones the name gets the whole line; the settings go below it. */}
+      <div className="min-w-0 flex-1 basis-[calc(100%-3.5rem)] sm:basis-0">
         <p className="truncate font-medium">
           {user.first_name} {user.last_name}
           {me && <span className="ml-2 text-sm font-normal text-muted">({t.you})</span>}
@@ -81,10 +81,9 @@ function UserRow({ user }: { user: ManagedUser }) {
       </div>
 
       {confirming ? (
-        <div className="flex items-center gap-2" role="alertdialog" aria-label={t.delete}>
+        <div className="flex w-full flex-wrap items-center gap-2 sm:w-auto" role="alertdialog" aria-label={t.delete}>
           <span className="text-sm">{t.confirmDelete.replace("{name}", user.first_name)}</span>
-          <button className="rounded-full bg-flame px-4 py-2 text-sm font-medium text-white transition hover:bg-flame/85"
-            onClick={() => act(() => deleteUser(user.id))}>
+          <button className={dangerButton} onClick={() => act(() => deleteUser(user.id))}>
             {t.yes}
           </button>
           <button className={ghostButton} onClick={() => setConfirming(false)}>
@@ -92,7 +91,7 @@ function UserRow({ user }: { user: ManagedUser }) {
           </button>
         </div>
       ) : (
-        <>
+        <div className="flex w-full items-center gap-4 pl-14 sm:w-auto sm:pl-0">
           <LanguageSelect value={user.language} aria-label={`${t.language}: ${user.first_name}`}
             onChange={(language) => act(() => changeUser(user.id, { language }))} />
           <label className={`flex items-center gap-2 text-sm ${me ? "opacity-40" : "cursor-pointer"}`}>
@@ -101,11 +100,11 @@ function UserRow({ user }: { user: ManagedUser }) {
             <span className="relative h-6 w-10 rounded-full bg-line transition peer-checked:bg-teal peer-focus-visible:ring-2 peer-focus-visible:ring-lavender after:absolute after:top-0.5 after:left-0.5 after:size-5 after:rounded-full after:bg-white after:shadow-sm after:transition peer-checked:after:translate-x-4" />
             {t.admin}
           </label>
-          <button className={`${ghostButton} px-3`} disabled={me} onClick={() => setConfirming(true)}
-            aria-label={`${t.delete}: ${user.first_name} ${user.last_name}`} title={t.delete}>
+          <button className={`${iconButton} ml-auto text-muted hover:text-flame sm:ml-0`} disabled={me}
+            onClick={() => setConfirming(true)} aria-label={`${t.delete}: ${user.first_name} ${user.last_name}`} title={t.delete}>
             <TrashIcon />
           </button>
-        </>
+        </div>
       )}
       {error && <p role="alert" className="w-full text-sm text-flame">{t.failed}</p>}
     </li>
@@ -179,14 +178,5 @@ function NewUserForm({ onDone }: { onDone: () => void }) {
         </button>
       </div>
     </form>
-  );
-}
-
-function TrashIcon() {
-  return (
-    <svg viewBox="0 0 24 24" aria-hidden className="size-5 fill-none stroke-current stroke-[1.8]">
-      <path d="M4 7h16M10 11v6M14 11v6M6 7l1 12a2 2 0 0 0 2 2h6a2 2 0 0 0 2-2l1-12M9 7V4h6v3"
-        strokeLinecap="round" strokeLinejoin="round" />
-    </svg>
   );
 }

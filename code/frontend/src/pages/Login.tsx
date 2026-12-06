@@ -4,7 +4,7 @@ import { useNavigate } from "react-router";
 import logo from "../assets/logo-dark.png";
 import { SparqMark } from "../components/SparqMark";
 import { LanguageSelect } from "../components/LanguageSelect";
-import { input, primaryButton } from "../components/ui";
+import { card, input, primaryButton } from "../components/ui";
 import { useLanguage, useT } from "../i18n";
 import { login } from "../lib/api";
 
@@ -50,7 +50,7 @@ export function Login() {
 
         <form
           onSubmit={submit}
-          className="flex flex-col gap-3 rounded-[2rem] bg-white p-6 shadow-[0_20px_60px_-20px_rgb(29_27_34/0.15)]"
+          className={`${card} flex flex-col gap-3 p-6 shadow-[0_20px_60px_-24px_rgb(29_27_34/0.2)]`}
         >
           <input className={input} name="email" type="email" placeholder={t.login.email}
             aria-label={t.login.email} autoComplete="email" required />

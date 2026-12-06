@@ -9,11 +9,11 @@ type Props = Omit<SelectHTMLAttributes<HTMLSelectElement>, "onChange"> & {
 /** Dropdown with every language Sparq knows, each in its own name. */
 export function LanguageSelect({ onChange, className = "", ...props }: Props) {
   return (
-    <span className={`relative inline-flex ${className}`}>
+    <span className={`relative inline-flex shrink-0 ${className}`}>
       <select
         {...props}
         onChange={(e) => onChange?.(e.target.value as Language)}
-        className="w-full cursor-pointer appearance-none rounded-full bg-field py-2 pr-9 pl-4 text-sm transition hover:bg-line/60 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-lavender disabled:opacity-40"
+        className="w-full cursor-pointer appearance-none rounded-xl border border-line bg-white py-2 pr-9 pl-3.5 text-sm shadow-sm transition hover:bg-field focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-lavender disabled:opacity-40"
       >
         {(Object.keys(LANGUAGES) as Language[]).map((code) => (
           <option key={code} value={code} lang={code}>

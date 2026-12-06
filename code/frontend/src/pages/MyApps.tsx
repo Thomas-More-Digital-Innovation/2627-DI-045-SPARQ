@@ -1,11 +1,9 @@
 import { useEffect, useState, type FormEvent } from "react";
 import { useSearchParams } from "react-router";
 
-import { ghostButton, input, primaryButton } from "../components/ui";
+import { badge, badgeWarn, card, ghostButton, input, primaryButton, secondaryButton } from "../components/ui";
 import { useT } from "../i18n";
 import { ApiError, connectApp, disconnectApp, listMyApps, setAppToken, type MyApp } from "../lib/api";
-
-const card = "rounded-[2rem] bg-white shadow-[0_20px_60px_-20px_rgb(29_27_34/0.15)]";
 
 /** Settings: connect your own account to the apps your agents use (shared or login-free apps need nothing). */
 export function MyApps() {
@@ -84,20 +82,21 @@ function Row({ app, onChange }: { app: MyApp; onChange: () => void }) {
 
   const rights = app.access === "read" ? t.readOnly : app.confirm ? t.writeConfirm : t.writeDirect;
   return (
-    <li className="flex flex-wrap items-center gap-x-4 gap-y-3 border-b border-line px-6 py-4 last:border-b-0">
+    <li className="flex flex-wrap items-center gap-x-4 gap-y-3 border-b border-line px-5 py-4 last:border-b-0 sm:px-6">
       <div className="min-w-0 flex-1">
-        <p className="font-medium">{app.name}</p>
-        <p className="text-sm text-muted">
-          {app.connected ? t.connected : t.notConnected} · {rights}
+        <p className="flex flex-wrap items-center gap-2 font-medium">
+          {app.name}
+          <span className={app.connected ? badge : badgeWarn}>{app.connected ? t.connected : t.notConnected}</span>
         </p>
+        <p className="text-sm text-muted">{rights}</p>
       </div>
       {!entering && (
         app.connected ? (
           <button className={ghostButton} disabled={busy} onClick={() => act(() => disconnectApp(app.id))}>{t.disconnect}</button>
         ) : app.auth === "oauth" ? (
-          <button className={`${ghostButton} text-ink ring-1 ring-line`} disabled={busy} onClick={login}>{t.connect}</button>
+          <button className={secondaryButton} disabled={busy} onClick={login}>{t.connect}</button>
         ) : (
-          <button className={`${ghostButton} text-ink ring-1 ring-line`} onClick={() => setEntering(true)}>{t.connect}</button>
+          <button className={secondaryButton} onClick={() => setEntering(true)}>{t.connect}</button>
         )
       )}
       {entering && (

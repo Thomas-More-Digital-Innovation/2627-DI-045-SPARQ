@@ -2,13 +2,12 @@ import { useState } from "react";
 import { useLoaderData, useRevalidator } from "react-router";
 
 import { AgentAvatar } from "../components/AgentAvatar";
+import { PageTitle } from "../components/PageTitle";
 import { SearchInput } from "../components/SearchInput";
-import { ghostButton } from "../components/ui";
+import { card, dangerButton, ghostButton } from "../components/ui";
 import { useLanguage, useT } from "../i18n";
 import { deleteConversation, type Agent, type Conversation } from "../lib/api";
 import { matches } from "../lib/search";
-
-const card = "rounded-[2rem] bg-white shadow-[0_20px_60px_-20px_rgb(29_27_34/0.15)]";
 
 export function ConversationsError() {
   return <p role="alert" className="text-flame">{useT().conversations.loadFailed}</p>;
@@ -22,9 +21,8 @@ export function Conversations() {
   const shown = conversations.filter((c) => matches(query, c.agent_name, c.summary ?? ""));
 
   return (
-    <section className="mx-auto w-full max-w-4xl px-5 pt-12 pb-20">
-      <h1 className="text-3xl font-semibold tracking-tight">{t.title}</h1>
-      <p className="mt-2 mb-6 text-muted">{t.intro}</p>
+    <section className="mx-auto w-full max-w-4xl px-5 pt-8 pb-20 sm:pt-12">
+      <PageTitle title={t.title} intro={t.intro} />
       {conversations.length > 0 && (
         <div className="mb-6">
           <SearchInput value={query} onChange={setQuery} label={t.search} />
@@ -77,7 +75,7 @@ function Item({ conversation: c, agent }: { conversation: Conversation; agent?: 
         {confirming ? (
           <div className="flex items-center gap-2" role="alertdialog" aria-label={t.delete}>
             <span className="text-sm">{t.confirmDelete}</span>
-            <button className="rounded-full bg-flame px-4 py-2 text-sm font-medium text-white transition hover:bg-flame/85"
+            <button className={dangerButton}
               onClick={remove}>
               {t.yes}
             </button>

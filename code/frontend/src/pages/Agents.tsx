@@ -3,8 +3,9 @@ import { Link, useLoaderData, useRevalidator } from "react-router";
 
 import { AgentAvatar } from "../components/AgentAvatar";
 import { LanguageSelect } from "../components/LanguageSelect";
+import { PageTitle } from "../components/PageTitle";
 import { SearchInput } from "../components/SearchInput";
-import { ghostButton, input, primaryButton } from "../components/ui";
+import { badge, card, dangerButton, ghostButton, input, primaryButton, secondaryButton } from "../components/ui";
 import { LANGUAGES, useLanguage, useT, type Language } from "../i18n";
 import {
   ApiError, CONNECTOR_KINDS, changeAgent, createAgent, deleteAgent, listUsers, shareAgent,
@@ -13,8 +14,6 @@ import {
 import { toPhoto } from "../lib/photo";
 import { matches } from "../lib/search";
 import { useAuth } from "../stores/auth";
-
-const card = "rounded-[2rem] bg-white shadow-[0_20px_60px_-20px_rgb(29_27_34/0.15)]";
 
 export function AgentsError() {
   return <p role="alert" className="text-flame">{useT().agents.loadFailed}</p>;
@@ -30,9 +29,8 @@ export function Agents() {
   const agents = all.filter((a) => matches(query, a.name, a.system_prompt));
 
   return (
-    <section className="mx-auto w-full max-w-4xl px-5 pt-12 pb-20">
-      <h1 className="text-3xl font-semibold tracking-tight">{t.title}</h1>
-      <p className="mt-2 mb-6 text-muted">{t.intro}</p>
+    <section className="mx-auto w-full max-w-4xl px-5 pt-8 pb-20 sm:pt-12">
+      <PageTitle title={t.title} intro={t.intro} />
       <div className="mb-6 flex flex-wrap items-center gap-3">
         <SearchInput value={query} onChange={setQuery} label={t.search} />
         {editing === null && (
@@ -107,7 +105,7 @@ function AgentCard({ agent, apps, onEdit }: { agent: Agent; apps: MyApp[]; onEdi
       {confirming ? (
         <div className="flex items-center gap-2" role="alertdialog" aria-label={t.delete}>
           <span className="text-sm">{t.confirmDelete.replace("{name}", agent.name)}</span>
-          <button className="rounded-full bg-flame px-4 py-2 text-sm font-medium text-white transition hover:bg-flame/85"
+          <button className={dangerButton}
             onClick={() => act(() => deleteAgent(agent.id))}>
             {t.yes}
           </button>
@@ -118,7 +116,7 @@ function AgentCard({ agent, apps, onEdit }: { agent: Agent; apps: MyApp[]; onEdi
       ) : (
         <div className="flex flex-wrap gap-1">
           {agent.can_share && !sharing && (
-            <button className={`${ghostButton} text-ink ring-1 ring-line`} onClick={() => setSharing(true)}>
+            <button className={secondaryButton} onClick={() => setSharing(true)}>
               {t.share}
             </button>
           )}
@@ -135,8 +133,6 @@ function AgentCard({ agent, apps, onEdit }: { agent: Agent; apps: MyApp[]; onEdi
     </li>
   );
 }
-
-const badge = "rounded-full bg-teal-soft px-2.5 py-0.5 text-xs font-normal";
 
 /** Admins: tick who may talk to this agent. Nobody ticked = private again. */
 function SharePanel({ agent, onDone }: { agent: Agent; onDone: () => void }) {
@@ -187,7 +183,7 @@ function SharePanel({ agent, onDone }: { agent: Agent; onDone: () => void }) {
           {t.everyone}
         </label>
       </div>
-      <ul className="max-h-64 overflow-y-auto rounded-2xl bg-field p-1">
+      <ul className="max-h-64 overflow-y-auto rounded-xl border border-line bg-white p-1">
         {users === null && !error && <li className="px-3 py-2 text-sm text-muted">…</li>}
         {shown.map((u) => (
           <li key={u.id}>
@@ -326,7 +322,7 @@ function AgentForm({ agent, connectors, apps, onDone }: {
           <p className="mb-2 px-1 text-sm text-muted">{t.appsHint}</p>
           <div className="flex flex-wrap gap-2">
             {apps.map((a) => (
-              <label key={a.id} className="flex cursor-pointer items-center gap-2 rounded-full bg-field px-4 py-2 text-sm has-checked:bg-lavender-soft has-checked:ring-1 has-checked:ring-lavender">
+              <label key={a.id} className="flex cursor-pointer items-center gap-2 rounded-xl border border-line bg-white px-3.5 py-2 text-sm shadow-sm transition has-checked:border-lavender-deep/40 has-checked:bg-lavender-soft">
                 <input type="checkbox" name="apps" value={a.id} defaultChecked={agent?.apps.includes(a.id)} className="size-4 accent-ink" />
                 {a.name}
               </label>

@@ -3,10 +3,10 @@
 
 /* Sparq: calm and airy. Lots of white, soft tints of the four brand colours. */
 @theme {
-  --color-canvas: #fcfbf9;
+  --color-canvas: #f8f7fa;
   --color-ink: #1d1b22;
-  --color-muted: #8a8693;
-  --color-line: #eeebf2;
+  --color-muted: #6b6775;
+  --color-line: #e8e5ec;
   --color-field: #f5f3f7;
 
   --color-ember: #ffb020;
@@ -17,6 +17,11 @@
   --color-ember-soft: #fff5e3;
   --color-teal-soft: #e8f6f3;
   --color-lavender-soft: #f2f1fa;
+
+  /* Icons on the soft tints: dark enough to read. */
+  --color-lavender-deep: #6b63b5;
+  --color-teal-deep: #23806f;
+  --color-ember-deep: #b86e00;
 
   --font-sans: "Instrument Sans Variable", system-ui, sans-serif;
 

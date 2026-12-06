@@ -2,7 +2,7 @@ import { useState, type FormEvent } from "react";
 import { Link } from "react-router";
 
 import { LanguageSelect } from "../components/LanguageSelect";
-import { ghostButton, input, primaryButton } from "../components/ui";
+import { card, ghostButton, input, primaryButton } from "../components/ui";
 import { useT, type Language } from "../i18n";
 import { updateMe } from "../lib/api";
 import { useAuth } from "../stores/auth";
@@ -38,7 +38,7 @@ export function Profile() {
       <form
         onSubmit={save}
         onChange={() => setStatus("idle")}
-        className="flex flex-col gap-6 rounded-[2rem] bg-white p-6 shadow-[0_20px_60px_-20px_rgb(29_27_34/0.15)]"
+        className={`${card} flex flex-col gap-6 p-6`}
       >
         <div className="grid gap-4 sm:grid-cols-2">
           <Field label={t.firstName}>

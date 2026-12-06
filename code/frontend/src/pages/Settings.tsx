@@ -1,15 +1,26 @@
+import { LogoutIcon } from "../components/icons";
+import { PageTitle } from "../components/PageTitle";
+import { useSignOut } from "../components/Layout";
+import { logoutButton } from "../components/ui";
 import { useT } from "../i18n";
 import { MyApps } from "./MyApps";
 import { Profile } from "./Profile";
 
 /** The user's own settings: name and language, and their logins at apps. */
 export function Settings() {
-  const t = useT().settings;
+  const all = useT();
+  const t = all.settings;
+  const signOut = useSignOut();
   return (
-    <section className="mx-auto w-full max-w-4xl px-5 pt-12 pb-20">
-      <h1 className="mb-2 text-3xl font-semibold tracking-tight">{t.title}</h1>
+    <section className="mx-auto w-full max-w-4xl px-5 pt-8 pb-20 sm:pt-12">
+      <PageTitle title={t.title} />
       <Profile />
       <MyApps />
+      {/* The header has no room for it on phones. */}
+      <button onClick={signOut} className={`${logoutButton} mt-10 w-full py-3.5 md:hidden`}>
+        <LogoutIcon className="size-4" />
+        {all.header.logout}
+      </button>
     </section>
   );
 }

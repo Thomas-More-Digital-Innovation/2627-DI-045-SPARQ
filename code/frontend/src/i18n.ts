@@ -20,7 +20,7 @@ const en = {
     failed: "Logging in failed",
     unreachable: "Sparq can't be reached. Is the backend running?",
   },
-  header: { home: "Sparq, home", logout: "Log out", language: "Language", settings: "Settings", agents: "Agents", conversations: "Conversations" },
+  header: { home: "Sparq, home", talk: "Talk", menu: "Menu", logout: "Log out", language: "Language", settings: "Settings", agents: "Agents", conversations: "Conversations" },
   settings: {
     title: "Settings",
     subtitle: "How Sparq knows you, the language of the app, and your apps.",
@@ -179,6 +179,7 @@ const en = {
     tab: "App connectors",
     intro: "Apps agents can use: they read and do things there for the user. Each user connects their own account in Settings.",
     add: "Add an app",
+    chooseKind: "What do you want to connect?",
     kinds: { ics: "ICS calendar", trello: "Trello", home_assistant: "Home Assistant", github: "GitHub", mcp: "Own MCP server" } as Record<string, string>,
     kindHints: {
       home_assistant: "Lights, switches, heating and sensors: read their state and control them.",
@@ -212,6 +213,8 @@ const en = {
     sharedKept: "Saved. Leave empty to keep it.",
     authHints: {
       shared: "One account for everyone: you set its token here, users connect nothing.",
+      token_link: "Each user pastes the secret link of their own calendar in Settings.",
+      shared_link: "One calendar for everyone (e.g. a team calendar): you paste its link here.",
       oauth: "Each user logs in at the app itself; Sparq gets a token for them.",
       token: "Each user pastes their own token (e.g. a personal access token).",
       none: "Everyone uses the server without logging in.",
@@ -317,7 +320,7 @@ const nl: Texts = {
     failed: "Inloggen mislukt",
     unreachable: "Sparq is niet bereikbaar. Draait de backend?",
   },
-  header: { home: "Sparq, home", logout: "Uitloggen", language: "Taal", settings: "Instellingen", agents: "Agents", conversations: "Gesprekken" },
+  header: { home: "Sparq, home", talk: "Praten", menu: "Menu", logout: "Uitloggen", language: "Taal", settings: "Instellingen", agents: "Agents", conversations: "Gesprekken" },
   settings: {
     title: "Instellingen",
     subtitle: "Hoe Sparq je kent, de taal van de app, en je apps.",
@@ -476,6 +479,7 @@ const nl: Texts = {
     tab: "App-connectors",
     intro: "Apps die agents kunnen gebruiken: ze lezen en doen daar dingen voor de gebruiker. Elke gebruiker koppelt zijn eigen account bij Instellingen.",
     add: "App toevoegen",
+    chooseKind: "Wat wil je koppelen?",
     kinds: { ics: "ICS-agenda", trello: "Trello", home_assistant: "Home Assistant", github: "GitHub", mcp: "Eigen MCP-server" },
     kindHints: {
       home_assistant: "Lampen, schakelaars, verwarming en sensoren: status lezen en bedienen.",
@@ -509,6 +513,8 @@ const nl: Texts = {
     sharedKept: "Opgeslagen. Laat leeg om het te houden.",
     authHints: {
       shared: "Eén account voor iedereen: je zet het token hier, gebruikers koppelen niets.",
+      token_link: "Elke gebruiker plakt de geheime link van zijn eigen agenda bij Instellingen.",
+      shared_link: "Eén agenda voor iedereen (bijv. een teamagenda): je plakt de link hier.",
       oauth: "Elke gebruiker logt in bij de app zelf; Sparq krijgt een token voor hem.",
       token: "Elke gebruiker plakt zijn eigen token (bijv. een personal access token).",
       none: "Iedereen gebruikt de server zonder in te loggen.",
