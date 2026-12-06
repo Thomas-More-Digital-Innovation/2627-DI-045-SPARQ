@@ -11,6 +11,7 @@ import {
 import { Link, useLoaderData, useNavigate } from "react-router";
 
 import { AgentAvatar } from "../components/AgentAvatar";
+import { AgentPicker } from "../components/AgentPicker";
 import { SparqMark } from "../components/SparqMark";
 import { iconButton, primaryButton } from "../components/ui";
 import { useT } from "../i18n";
@@ -29,7 +30,7 @@ export function Talk() {
   const voice = useVoice();
   const [error, setError] = useState<string | null>(null);
   const agents = useLoaderData<Agent[]>(); // the agents this user may talk to
-  const { agentId, choose } = useAgentChoice();
+  const { agentId, recent, choose } = useAgentChoice();
   // The chosen one, else the first: a removed or no longer shared agent is not kept.
   const agent = agents.find((a) => a.id === agentId) ?? agents[0] ?? null;
 
@@ -62,7 +63,7 @@ export function Talk() {
           <NoAgents />
         ) : visible.length === 0 ? (
           <Welcome name={user?.first_name ?? ""} live={live} agent={agent}
-            agents={agents} onChoose={idle ? (a) => choose(a.id) : undefined} />
+            agents={agents} recent={recent} onChoose={idle ? (a) => choose(a.id) : undefined} />
         ) : (
           <Conversation messages={visible} thinking={voice.turn === "thinking"} agent={agent} />
         )}
@@ -96,16 +97,25 @@ function NoAgents() {
   );
 }
 
+// Up to this many agents are all shown; with more, the recent ones and "All agents".
+const SHOWN = 4;
+
 /** Greeting, the chosen agent, and (before a conversation) who else to pick. */
 function Welcome(props: {
   name: string;
   live: boolean;
   agent: Agent;
   agents: Agent[];
+  recent: number[];
   onChoose?: (agent: Agent) => void; // absent while a conversation runs
 }) {
   const t = useT().talk;
-  const { agent, onChoose } = props;
+  const { agent, agents, onChoose } = props;
+  const [picking, setPicking] = useState(false);
+  // The chosen one first, then the recent ones, then the rest in their order.
+  const order = [agent.id, ...props.recent];
+  const quick = agents.length <= SHOWN ? agents
+    : [...agents].sort((a, b) => rank(order, a.id) - rank(order, b.id)).slice(0, SHOWN - 1);
   return (
     <section className="flex flex-col items-center pt-[10vh] text-center">
       <AgentAvatar agent={agent} className="size-28 text-4xl shadow-[0_20px_60px_-20px_rgb(29_27_34/0.35)]" />
@@ -119,27 +129,51 @@ function Welcome(props: {
       <p className="mt-4 text-lg text-muted">
         {props.live ? t.listening.replace("{name}", agent.name) : t.choose}
       </p>
-      {props.agents.length > 1 && (
+      {agents.length > 1 && (
         <ul className="mt-8 flex flex-wrap justify-center gap-2" aria-label={t.choose}>
-          {props.agents.map((a) => (
+          {quick.map((a) => (
             <li key={a.id}>
               <button
                 aria-pressed={a.id === agent.id}
                 disabled={!onChoose}
                 onClick={() => onChoose?.(a)}
-                className="flex items-center gap-2 rounded-full bg-white py-1.5 pr-4 pl-1.5 text-sm shadow-[0_6px_20px_-10px_rgb(29_27_34/0.25)] transition hover:-translate-y-0.5 disabled:opacity-40 disabled:hover:translate-y-0 aria-pressed:ring-2 aria-pressed:ring-lavender aria-pressed:disabled:opacity-100"
+                className={chipClass}
               >
                 <AgentAvatar agent={a} className="size-7 text-xs" />
-                {a.name}
-                {a.shared_by && <span className="text-xs text-muted">· {a.shared_by}</span>}
+                <span className="max-w-40 truncate">{a.name}</span>
               </button>
             </li>
           ))}
+          {quick.length < agents.length && (
+            <li>
+              <button disabled={!onChoose} onClick={() => setPicking(true)} className={`${chipClass} pl-3`}>
+                <svg viewBox="0 0 24 24" aria-hidden className="size-4 fill-none stroke-current stroke-2">
+                  <path d="M4 6h16M4 12h16M4 18h10" strokeLinecap="round" />
+                </svg>
+                {t.allAgents.replace("{count}", String(agents.length))}
+              </button>
+            </li>
+          )}
         </ul>
+      )}
+      {picking && onChoose && (
+        <AgentPicker agents={agents} current={agent.id} onClose={() => setPicking(false)}
+          onChoose={(a) => { onChoose(a); setPicking(false); }} />
       )}
       <p className="mt-6 text-sm text-muted">{t.sayIt}</p>
     </section>
   );
+}
+
+const chipClass =
+  "flex items-center gap-2 rounded-full border border-line bg-white py-1.5 pr-4 pl-1.5 text-sm font-medium shadow-sm " +
+  "transition hover:bg-field disabled:opacity-40 aria-pressed:border-lavender-deep/40 aria-pressed:bg-lavender-soft " +
+  "aria-pressed:disabled:opacity-100 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-lavender";
+
+/** Position in the order; not in it: after all that are. */
+function rank(order: number[], id: number) {
+  const i = order.indexOf(id);
+  return i === -1 ? order.length : i;
 }
 
 function Conversation(props: { messages: ConversationMessage[]; thinking: boolean; agent: Agent }) {

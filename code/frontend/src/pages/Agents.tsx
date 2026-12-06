@@ -1,11 +1,12 @@
 import { useEffect, useState, type FormEvent, type ReactNode } from "react";
-import { Link, useLoaderData, useRevalidator } from "react-router";
+import { Link, useLoaderData, useNavigate, useRevalidator } from "react-router";
 
 import { AgentAvatar } from "../components/AgentAvatar";
+import { MicIcon, PencilIcon, TrashIcon, UsersIcon } from "../components/icons";
 import { LanguageSelect } from "../components/LanguageSelect";
 import { PageTitle } from "../components/PageTitle";
 import { SearchInput } from "../components/SearchInput";
-import { badge, card, dangerButton, ghostButton, input, primaryButton, secondaryButton } from "../components/ui";
+import { badge, card, dangerButton, ghostButton, iconButton, input, primaryButton } from "../components/ui";
 import { LANGUAGES, useLanguage, useT, type Language } from "../i18n";
 import {
   ApiError, CONNECTOR_KINDS, changeAgent, createAgent, deleteAgent, listUsers, shareAgent,
@@ -13,6 +14,7 @@ import {
 } from "../lib/api";
 import { toPhoto } from "../lib/photo";
 import { matches } from "../lib/search";
+import { useAgentChoice } from "../stores/agent";
 import { useAuth } from "../stores/auth";
 
 export function AgentsError() {
@@ -42,20 +44,33 @@ export function Agents() {
 
       {editing === "new" && <AgentForm connectors={connectors} apps={apps} onDone={() => setEditing(null)} />}
 
-      <ul className="grid gap-4">
-        {agents.map((agent) =>
-          editing !== "new" && editing?.id === agent.id ? (
-            <li key={agent.id}>
-              <AgentForm agent={agent} connectors={connectors} apps={apps} onDone={() => setEditing(null)} />
-            </li>
-          ) : (
-            <AgentCard key={agent.id} agent={agent} apps={apps} onEdit={() => setEditing(agent)} />
-          ),
-        )}
-        {agents.length === 0 && editing === null && (
-          <li className={`${card} px-6 py-10 text-center text-muted`}>{all.length ? t.noResults : t.empty}</li>
-        )}
-      </ul>
+      {/* Your own and those shared with you apart: easier to find one among many. */}
+      {[
+        { title: t.mineTitle, list: agents.filter((a) => a.mine) },
+        { title: t.sharedTitle, list: agents.filter((a) => !a.mine) },
+      ].filter((g) => g.list.length > 0).map((group, _, groups) => (
+        <section key={group.title} className="mb-8">
+          {groups.length > 1 && (
+            <h2 className="mb-3 text-xs font-medium tracking-wide text-muted uppercase">
+              {group.title} · {group.list.length}
+            </h2>
+          )}
+          <ul className="grid gap-3">
+            {group.list.map((agent) =>
+              editing !== "new" && editing?.id === agent.id ? (
+                <li key={agent.id}>
+                  <AgentForm agent={agent} connectors={connectors} apps={apps} onDone={() => setEditing(null)} />
+                </li>
+              ) : (
+                <AgentCard key={agent.id} agent={agent} apps={apps} onEdit={() => setEditing(agent)} />
+              ),
+            )}
+          </ul>
+        </section>
+      ))}
+      {agents.length === 0 && editing === null && (
+        <p className={`${card} px-6 py-10 text-center text-muted`}>{all.length ? t.noResults : t.empty}</p>
+      )}
     </section>
   );
 }
@@ -67,6 +82,8 @@ function AgentCard({ agent, apps, onEdit }: { agent: Agent; apps: MyApp[]; onEdi
   const [sharing, setSharing] = useState(false);
   const [error, setError] = useState(false);
   const sharedWith = agent.shared_with?.length ?? 0;
+  const choose = useAgentChoice((s) => s.choose);
+  const navigate = useNavigate();
 
   async function act(action: () => Promise<unknown>) {
     setError(false);
@@ -79,18 +96,22 @@ function AgentCard({ agent, apps, onEdit }: { agent: Agent; apps: MyApp[]; onEdi
   }
 
   return (
-    <li className={`${card} flex flex-wrap items-center gap-4 px-6 py-5`}>
-      <AgentAvatar agent={agent} className="size-14 text-xl" />
+    <li className={`${card} flex flex-wrap items-center gap-x-3 gap-y-3 px-4 py-3 sm:gap-x-4 sm:px-5 sm:py-4`}>
+      <AgentAvatar agent={agent} className="size-11 text-base sm:size-12 sm:text-lg" />
       <div className="min-w-0 flex-1">
-        <p className="flex flex-wrap items-center gap-2 font-medium">
-          {agent.name}
+        <p className="flex flex-wrap items-center gap-x-2 gap-y-1 font-medium">
+          <span className="truncate">{agent.name}</span>
           {sharedWith > 0 && (
             <span className={badge}>{t.sharedWith.replace("{count}", String(sharedWith))}</span>
           )}
           {agent.shared_by && <span className={badge}>{t.sharedBy.replace("{name}", agent.shared_by)}</span>}
         </p>
-        <p className="text-sm text-ink/80">{[agent.role, LANGUAGES[agent.language]].filter(Boolean).join(" · ")}</p>
-        <p className="line-clamp-2 text-sm text-muted">{agent.system_prompt ?? t.sharedWithYou}</p>
+        <p className="truncate text-sm text-ink/80">
+          {agent.role}
+          {/* The language only where there is room. */}
+          <span className="hidden sm:inline">{agent.role && " · "}{LANGUAGES[agent.language]}</span>
+        </p>
+        <p className="hidden text-sm text-muted sm:line-clamp-1">{agent.system_prompt ?? t.sharedWithYou}</p>
         {agent.apps.length > 0 && (
           <p className="mt-2 flex flex-wrap gap-1.5">
             {apps.filter((a) => agent.apps.includes(a.id)).map((a) => (
@@ -103,7 +124,7 @@ function AgentCard({ agent, apps, onEdit }: { agent: Agent; apps: MyApp[]; onEdi
         )}
       </div>
       {confirming ? (
-        <div className="flex items-center gap-2" role="alertdialog" aria-label={t.delete}>
+        <div className="flex w-full flex-wrap items-center gap-2 sm:w-auto" role="alertdialog" aria-label={t.delete}>
           <span className="text-sm">{t.confirmDelete.replace("{name}", agent.name)}</span>
           <button className={dangerButton}
             onClick={() => act(() => deleteAgent(agent.id))}>
@@ -114,17 +135,29 @@ function AgentCard({ agent, apps, onEdit }: { agent: Agent; apps: MyApp[]; onEdi
           </button>
         </div>
       ) : (
-        <div className="flex flex-wrap gap-1">
+        <div className="flex shrink-0 items-center gap-0.5">
+          {/* Phones: icons only, so each agent stays one line. */}
+          <button className={`${primaryButton} mr-1 px-3 sm:px-4`} onClick={() => { choose(agent.id); navigate("/"); }}
+            aria-label={`${t.talk}: ${agent.name}`}>
+            <MicIcon className="size-4" />
+            <span className="hidden sm:inline">{t.talk}</span>
+          </button>
           {agent.can_share && !sharing && (
-            <button className={secondaryButton} onClick={() => setSharing(true)}>
-              {t.share}
+            <button className={`${iconButton} text-muted hover:text-ink`} onClick={() => setSharing(true)} title={t.share}
+              aria-label={`${t.share}: ${agent.name}`}>
+              <UsersIcon />
             </button>
           )}
           {agent.mine && (
-            <>
-              <button className={ghostButton} onClick={onEdit}>{t.edit}</button>
-              <button className={ghostButton} onClick={() => setConfirming(true)}>{t.delete}</button>
-            </>
+            <span className="flex text-muted">
+              <button className={`${iconButton} hover:text-ink`} onClick={onEdit} title={t.edit} aria-label={`${t.edit}: ${agent.name}`}>
+                <PencilIcon />
+              </button>
+              <button className={`${iconButton} hover:text-flame`} onClick={() => setConfirming(true)} title={t.delete}
+                aria-label={`${t.delete}: ${agent.name}`}>
+                <TrashIcon />
+              </button>
+            </span>
           )}
         </div>
       )}

@@ -91,7 +91,7 @@ function UserRow({ user }: { user: ManagedUser }) {
           </button>
         </div>
       ) : (
-        <div className="flex w-full items-center gap-4 pl-14 sm:w-auto sm:pl-0">
+        <div className="flex w-full flex-wrap items-center gap-x-4 gap-y-2 min-[400px]:pl-14 sm:w-auto sm:pl-0">
           <LanguageSelect value={user.language} aria-label={`${t.language}: ${user.first_name}`}
             onChange={(language) => act(() => changeUser(user.id, { language }))} />
           <label className={`flex items-center gap-2 text-sm ${me ? "opacity-40" : "cursor-pointer"}`}>

@@ -13,7 +13,7 @@ export function Settings() {
   const signOut = useSignOut();
   return (
     <section className="mx-auto w-full max-w-4xl px-5 pt-8 pb-20 sm:pt-12">
-      <PageTitle title={t.title} />
+      <PageTitle title={t.title} intro={t.subtitle} />
       <Profile />
       <MyApps />
       {/* The header has no room for it on phones. */}

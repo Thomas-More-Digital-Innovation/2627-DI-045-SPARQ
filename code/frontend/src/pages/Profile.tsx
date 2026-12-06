@@ -33,7 +33,6 @@ export function Profile() {
 
   return (
     <section className="max-w-lg">
-      <p className="mb-6 text-muted">{t.subtitle}</p>
 
       <form
         onSubmit={save}
