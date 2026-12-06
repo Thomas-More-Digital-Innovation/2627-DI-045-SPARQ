@@ -1,15 +1,17 @@
 """Ready-made app connectors: integrations built into Sparq, next to MCP servers.
 
 Each integration is a module with an Integration: what an admin sets (admin_key), what
-each user gives (their token or link), and its tools. To add one: write a module like
-ics.py or trello.py and list it in INTEGRATIONS. The admin screen and Settings follow.
+each user gives (their token or link), its tools, and how it shows: its texts per
+language, category and icon. To add one: write a module like ics.py or trello.py and list
+it in INTEGRATIONS. Nothing changes in the frontend: the catalogue, the admin form and
+Settings show what the integration describes.
 """
 
 import asyncio
 import ipaddress
 import socket
 from collections.abc import Awaitable, Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from urllib.parse import urljoin, urlsplit
 
 import httpx2 as httpx
@@ -37,6 +39,16 @@ class Integration:
     # Where a user gets their token: a URL template with {key} (admin key) or {url}, or None.
     token_url: str | None = None
     token_is_url: bool = False  # the user gives a link (ICS), checked as such
+    # Where it shows in the catalogue: planning, dev, home, communication, data, other.
+    category: str = "other"
+    icon: str = "plug"  # a name the frontend knows (components/AppIcon.tsx); unknown: a plug
+    # Per language ("en" required): name, description, and optionally how_to (for users,
+    # next to the token field), placeholder, admin_key_hint, url_hint (for admins).
+    texts: dict[str, dict[str, str]] = field(default_factory=dict)
+
+    def text(self, language: str) -> dict[str, str]:
+        """Its texts in this language, English where there is no translation."""
+        return {"name": self.label, **self.texts.get("en", {}), **self.texts.get(language, {})}
 
 
 # --- Fetching URLs that users give ---------------------------------------------------

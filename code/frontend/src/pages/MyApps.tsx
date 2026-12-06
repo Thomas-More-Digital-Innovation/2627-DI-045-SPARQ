@@ -2,6 +2,7 @@ import { useEffect, useState, type FormEvent } from "react";
 import { useSearchParams } from "react-router";
 
 import { badge, badgeWarn, card, ghostButton, input, primaryButton, secondaryButton } from "../components/ui";
+import { AppIcon } from "../components/AppIcon";
 import { useT } from "../i18n";
 import { ApiError, connectApp, disconnectApp, listMyApps, setAppToken, type MyApp } from "../lib/api";
 
@@ -57,7 +58,7 @@ function Row({ app, onChange }: { app: MyApp; onChange: () => void }) {
       setEntering(false);
       onChange();
     } catch (err) {
-      setError(err instanceof ApiError && err.status === 422 && app.kind === "ics" ? t.badLink : t.failed);
+      setError(err instanceof ApiError && err.status === 422 && app.token_is_url ? t.badLink : t.failed);
     } finally {
       setBusy(false);
     }
@@ -83,7 +84,9 @@ function Row({ app, onChange }: { app: MyApp; onChange: () => void }) {
   const rights = app.access === "read" ? t.readOnly : app.confirm ? t.writeConfirm : t.writeDirect;
   return (
     <li className="flex flex-wrap items-center gap-x-4 gap-y-3 border-b border-line px-5 py-4 last:border-b-0 sm:px-6">
-      <div className="min-w-0 flex-1">
+      <AppIcon icon={app.icon} category={app.category} />
+      {/* Phones: name and status take the line, the button goes below. */}
+      <div className="min-w-0 flex-1 basis-[calc(100%-3.25rem)] sm:basis-0">
         <p className="flex flex-wrap items-center gap-2 font-medium">
           {app.name}
           <span className={app.connected ? badge : badgeWarn}>{app.connected ? t.connected : t.notConnected}</span>
@@ -91,19 +94,19 @@ function Row({ app, onChange }: { app: MyApp; onChange: () => void }) {
         <p className="text-sm text-muted">{rights}</p>
       </div>
       {!entering && (
-        app.connected ? (
+        <div className="pl-[3.25rem] sm:pl-0">{app.connected ? (
           <button className={ghostButton} disabled={busy} onClick={() => act(() => disconnectApp(app.id))}>{t.disconnect}</button>
         ) : app.auth === "oauth" ? (
           <button className={secondaryButton} disabled={busy} onClick={login}>{t.connect}</button>
         ) : (
           <button className={secondaryButton} onClick={() => setEntering(true)}>{t.connect}</button>
-        )
+        )}</div>
       )}
       {entering && (
         <form onSubmit={saveToken} className="flex w-full flex-wrap gap-2">
-          {(t.howTo[app.kind] || app.token_url) && (
+          {(app.how_to || app.token_url) && (
             <p className="w-full text-sm text-muted">
-              {t.howTo[app.kind]}{" "}
+              {app.how_to}{" "}
               {app.token_url && (
                 <a href={app.token_url} target="_blank" rel="noopener noreferrer" className="font-medium text-ink underline">
                   {t.getToken}
@@ -113,7 +116,7 @@ function Row({ app, onChange }: { app: MyApp; onChange: () => void }) {
           )}
           {/* A secret link (ICS) or token: hidden like a password. */}
           <input className={`${input} min-w-0 flex-1`} name="token" type="password" autoComplete="off"
-            placeholder={t.placeholders[app.kind] ?? t.tokenPlaceholder} maxLength={4096} required aria-label={t.enterToken} />
+            placeholder={app.placeholder ?? t.tokenPlaceholder} maxLength={4096} required aria-label={t.enterToken} />
           <button className={primaryButton} disabled={busy}>{t.save}</button>
           <button type="button" className={ghostButton} onClick={() => setEntering(false)}>{t.cancel}</button>
         </form>

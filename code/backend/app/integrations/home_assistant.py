@@ -80,6 +80,25 @@ INTEGRATION = Integration(
     label="Home Assistant",
     can_write=True,
     admin_url=True,
+    category="home",
+    icon="home",
+    texts={
+        "en": {
+            "description": "Lights, switches, heating and sensors: read their state and control them.",
+            "how_to": "In Home Assistant: your profile, Security, Long-lived access tokens, Create token. Paste it here.",
+            "url_hint": "Where Sparq's server reaches Home Assistant, e.g. http://192.168.1.10:8123 (an IP address "
+                        "works better than homeassistant.local). Changing it logs users out.",
+            "placeholder": "Long-lived access token",
+        },
+        "nl": {
+            "description": "Lampen, schakelaars, verwarming en sensoren: status lezen en bedienen.",
+            "how_to": "In Home Assistant: je profiel, Beveiliging, Langlevende toegangstokens, Token aanmaken. "
+                      "Plak het hier.",
+            "url_hint": "Waar de Sparq-server Home Assistant bereikt, bijv. http://192.168.1.10:8123 (een IP-adres "
+                        "werkt beter dan homeassistant.local). Wijzigen logt gebruikers uit.",
+            "placeholder": "Langlevend toegangstoken",
+        },
+    },
     token_url="{url}/profile/security",
     tools=[
         Tool("list_entities", "Devices and sensors in Home Assistant, with their ids and current state.",

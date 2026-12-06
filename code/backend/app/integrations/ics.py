@@ -54,6 +54,25 @@ INTEGRATION = Integration(
     label="ICS calendar",
     can_write=False,
     token_is_url=True,
+    category="planning",
+    icon="calendar",
+    texts={
+        "en": {
+            "name": "ICS calendar",
+            "description": "Appointments from Google, Outlook or iCloud calendars, via a secret ICS link. Read only.",
+            "how_to": "Paste the secret iCal address of your calendar. Google Calendar: Settings, your calendar, "
+                      "Secret address in iCal format. Outlook: Settings, Calendar, Shared calendars, Publish a "
+                      "calendar (ICS).",
+            "placeholder": "https://…/basic.ics",
+        },
+        "nl": {
+            "name": "ICS-agenda",
+            "description": "Afspraken uit Google-, Outlook- of iCloud-agenda's, via een geheime ICS-link. Alleen lezen.",
+            "how_to": "Plak het geheime iCal-adres van je agenda. Google Agenda: Instellingen, je agenda, Geheim "
+                      "adres in iCal-indeling. Outlook: Instellingen, Agenda, Gedeelde agenda's, Een agenda "
+                      "publiceren (ICS).",
+        },
+    },
     tools=[Tool(
         name="list_events",
         description="Appointments in the user's calendar between two dates (default: today and the coming "

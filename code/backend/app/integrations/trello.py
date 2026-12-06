@@ -78,6 +78,22 @@ INTEGRATION = Integration(
     label="Trello",
     can_write=True,
     admin_key=True,
+    category="planning",
+    icon="board",
+    texts={
+        "en": {
+            "description": "Boards, lists and cards: read, create, move and comment.",
+            "how_to": "Click the link, allow Sparq, and paste the token Trello shows.",
+            "admin_key_hint": "From a Trello Power-Up: trello.com/power-ups/admin, your Power-Up, API key. "
+                              "Users create their token with it.",
+        },
+        "nl": {
+            "description": "Borden, lijsten en kaarten: lezen, aanmaken, verplaatsen en reageren.",
+            "how_to": "Klik op de link, geef Sparq toegang, en plak het token dat Trello toont.",
+            "admin_key_hint": "Van een Trello Power-Up: trello.com/power-ups/admin, je Power-Up, API key. "
+                              "Gebruikers maken er hun token mee.",
+        },
+    },
     token_url="https://trello.com/1/authorize?expiration=never&name=Sparq&scope=read,write&response_type=token&key={key}",
     tools=[
         Tool("list_boards", "The user's open Trello boards, with their ids.", {}, [], True, list_boards),

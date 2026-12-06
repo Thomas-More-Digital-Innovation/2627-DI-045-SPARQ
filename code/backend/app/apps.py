@@ -200,6 +200,17 @@ def _app(db, app_id: int) -> App:
     return app
 
 
+def _look(app_kind: str, language: str) -> dict:
+    """How a kind of app shows: its name, category, icon and help texts (MCP: the frontend's)."""
+    integration = INTEGRATIONS.get(app_kind)
+    if integration is None:
+        return {"kind_name": None, "category": "custom", "icon": "plug", "token_is_url": False}
+    text = integration.text(language)
+    return {"kind_name": text["name"], "category": integration.category, "icon": integration.icon,
+            "token_is_url": integration.token_is_url, "how_to": text.get("how_to"),
+            "placeholder": text.get("placeholder")}
+
+
 @router.get("/api/apps")
 def my_apps(user: User = Depends(current_user)):
     """Every app (for the agent form), whether this user is connected, and whether an agent
@@ -212,7 +223,7 @@ def my_apps(user: User = Depends(current_user)):
         return [
             {"id": a.id, "kind": a.kind, "name": a.name, "auth": a.auth, "access": a.access, "confirm": a.confirm,
              "connected": a.auth in ("none", "shared") or a.id in mine, "used": a.id in used,
-             "token_url": _token_url(a)}
+             "token_url": _token_url(a), **_look(a.kind, user.language)}
             for a in db.scalars(select(App).order_by(App.name))
         ]
 
@@ -332,7 +343,7 @@ class AppChanges(BaseModel):
 
 
 class NewApp(AppChanges):
-    kind: Literal["mcp", "ics", "trello", "home_assistant", "github"] = "mcp"  # mcp, or a key of app.integrations.INTEGRATIONS
+    kind: Annotated[str, StringConstraints(max_length=40)] = "mcp"  # mcp, or a key of app.integrations.INTEGRATIONS
     name: Name
 
 
@@ -397,11 +408,19 @@ def _apply(db, app: App, changes: AppChanges):
 
 
 @admin.get("/kinds")
-def kinds():
-    """The ready-made integrations, for the admin form."""
-    return [{"id": kind, "label": i.label, "can_write": i.can_write, "admin_key": i.admin_key, "admin_url": i.admin_url,
-             "tools": [{"name": t.name, "read_only": t.read_only} for t in i.tools]}
-            for kind, i in INTEGRATIONS.items()]
+def kinds(user: User = Depends(require_admin)):
+    """The ready-made integrations, for the catalogue and the admin form, in the admin's language."""
+    result = []
+    for kind, i in INTEGRATIONS.items():
+        text = i.text(user.language)
+        result.append({
+            "id": kind, "name": text["name"], "description": text.get("description", ""),
+            "category": i.category, "icon": i.icon, "can_write": i.can_write, "admin_key": i.admin_key,
+            "admin_url": i.admin_url, "token_is_url": i.token_is_url,
+            "admin_key_hint": text.get("admin_key_hint"), "url_hint": text.get("url_hint"),
+            "tools": [{"name": t.name, "read_only": t.read_only} for t in i.tools],
+        })
+    return result
 
 
 @admin.get("")
@@ -412,6 +431,8 @@ def list_apps():
 
 @admin.post("", status_code=201)
 def create_app(body: NewApp):
+    if body.kind != "mcp" and body.kind not in INTEGRATIONS:
+        raise HTTPException(422, "Unknown kind of app")
     with Session() as db:
         app = App(kind=body.kind, name=body.name, url=body.url, auth=body.auth, access="read", confirm=True)
         _apply(db, app, body)

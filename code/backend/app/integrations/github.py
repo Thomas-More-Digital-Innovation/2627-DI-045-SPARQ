@@ -92,6 +92,21 @@ INTEGRATION = Integration(
     label="GitHub",
     can_write=True,
     token_url="https://github.com/settings/personal-access-tokens/new",
+    category="dev",
+    icon="code",
+    texts={
+        "en": {
+            "description": "Repositories, issues and pull requests: read, open issues and comment.",
+            "how_to": "Create a fine-grained personal access token with access to your repositories "
+                      "(Issues: read and write) and paste it here.",
+            "placeholder": "github_pat_…",
+        },
+        "nl": {
+            "description": "Repositories, issues en pull requests: lezen, issues openen en reageren.",
+            "how_to": "Maak een fine-grained personal access token met toegang tot je repositories "
+                      "(Issues: lezen en schrijven) en plak het hier.",
+        },
+    },
     tools=[
         Tool("list_repos", "The user's GitHub repositories, most recently updated first.", {}, [], True, list_repos),
         Tool("list_issues", "Issues and pull requests of a repository.",

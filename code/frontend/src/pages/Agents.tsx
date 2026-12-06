@@ -2,11 +2,12 @@ import { useEffect, useState, type FormEvent, type ReactNode } from "react";
 import { Link, useLoaderData, useNavigate, useRevalidator } from "react-router";
 
 import { AgentAvatar } from "../components/AgentAvatar";
+import { AppIcon } from "../components/AppIcon";
 import { MicIcon, PencilIcon, TrashIcon, UsersIcon } from "../components/icons";
 import { LanguageSelect } from "../components/LanguageSelect";
 import { PageTitle } from "../components/PageTitle";
 import { SearchInput } from "../components/SearchInput";
-import { badge, card, dangerButton, ghostButton, iconButton, input, primaryButton } from "../components/ui";
+import { badge, badgeQuiet, badgeWarn, card, dangerButton, ghostButton, iconButton, input, primaryButton } from "../components/ui";
 import { LANGUAGES, useLanguage, useT, type Language } from "../i18n";
 import {
   ApiError, CONNECTOR_KINDS, changeAgent, createAgent, deleteAgent, listUsers, shareAgent,
@@ -116,7 +117,7 @@ function AgentCard({ agent, apps, onEdit }: { agent: Agent; apps: MyApp[]; onEdi
           <p className="mt-2 flex flex-wrap gap-1.5">
             {apps.filter((a) => agent.apps.includes(a.id)).map((a) => (
               <Link key={a.id} to="/settings" title={a.connected ? undefined : t.connectApp}
-                className={`rounded-full px-2.5 py-0.5 text-xs ${a.connected ? "bg-lavender-soft" : "bg-ember-soft"}`}>
+                className={a.connected ? badgeQuiet : badgeWarn}>
                 {a.name}{!a.connected && ` · ${t.notConnected}`}
               </Link>
             ))}
@@ -349,20 +350,7 @@ function AgentForm({ agent, connectors, apps, onDone }: {
 
       <ConnectorFields agent={agent} connectors={connectors} />
 
-      {apps.length > 0 && (
-        <fieldset>
-          <legend className="mb-1 px-1 text-sm font-medium">{t.apps}</legend>
-          <p className="mb-2 px-1 text-sm text-muted">{t.appsHint}</p>
-          <div className="flex flex-wrap gap-2">
-            {apps.map((a) => (
-              <label key={a.id} className="flex cursor-pointer items-center gap-2 rounded-xl border border-line bg-white px-3.5 py-2 text-sm shadow-sm transition has-checked:border-lavender-deep/40 has-checked:bg-lavender-soft">
-                <input type="checkbox" name="apps" value={a.id} defaultChecked={agent?.apps.includes(a.id)} className="size-4 accent-ink" />
-                {a.name}
-              </label>
-            ))}
-          </div>
-        </fieldset>
-      )}
+      {apps.length > 0 && <AppChoice apps={apps} chosen={agent?.apps ?? []} />}
 
       {error && <p role="alert" className="text-sm text-flame">{error}</p>}
 
@@ -432,5 +420,37 @@ function Small({ label, children }: { label: string; children: ReactNode }) {
       <span className="px-1 text-xs text-muted">{label}</span>
       {children}
     </label>
+  );
+}
+
+// From this many apps on, the choice gets a search field.
+const SEARCH_APPS_FROM = 6;
+
+/** Which apps the agent may use: a list with icons, searchable when there are many.
+ * Filtered-out apps stay in the form (hidden), so their tick is kept. */
+function AppChoice({ apps, chosen }: { apps: MyApp[]; chosen: number[] }) {
+  const t = useT().agents;
+  const [query, setQuery] = useState("");
+  return (
+    <fieldset>
+      <legend className="mb-1 px-1 text-sm font-medium">{t.apps}</legend>
+      <p className="mb-2 px-1 text-sm text-muted">{t.appsHint}</p>
+      {apps.length >= SEARCH_APPS_FROM && (
+        // Enter in the search field must not save the agent.
+        <div className="mb-2" onKeyDown={(e) => e.key === "Enter" && e.preventDefault()}>
+          <SearchInput value={query} onChange={setQuery} label={t.searchApps} />
+        </div>
+      )}
+      <div className="grid max-h-80 gap-1.5 overflow-y-auto sm:grid-cols-2">
+        {apps.map((a) => (
+          <label key={a.id}
+            className={`${matches(query, a.name) ? "flex" : "hidden"} cursor-pointer items-center gap-3 rounded-xl border border-line bg-white p-2 pr-3 text-sm transition hover:bg-field has-checked:border-lavender-deep/40 has-checked:bg-lavender-soft`}>
+            <AppIcon icon={a.icon} category={a.category} />
+            <span className="min-w-0 flex-1 truncate font-medium">{a.name}</span>
+            <input type="checkbox" name="apps" value={a.id} defaultChecked={chosen.includes(a.id)} className="size-4 shrink-0 accent-ink" />
+          </label>
+        ))}
+      </div>
+    </fieldset>
   );
 }

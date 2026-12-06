@@ -208,8 +208,9 @@ export const deleteConnector = (id: number) => send<void>("DELETE", `/admin/conn
 
 /** token/oauth: each user their own; shared: one login the admin sets, for everyone. */
 export type AppAuth = "none" | "oauth" | "token" | "shared";
-/** mcp: your own MCP server; the others are ready-made integrations (backend app/integrations). */
-export type AppKind = "mcp" | "ics" | "trello" | "home_assistant" | "github";
+/** "mcp": your own MCP server; any other: a ready-made integration (backend app/integrations),
+ * which describes itself (name, texts, category, icon): new ones need no change here. */
+export type AppKind = string;
 export type AppAccess = "read" | "write";
 
 /** An app as a user sees it: whether they are connected with their own account. */
@@ -223,6 +224,13 @@ export interface MyApp {
   connected: boolean;
   used: boolean; // an agent this user can talk to uses it
   token_url: string | null; // where to create your token (e.g. Trello)
+  // How its kind shows (integrations; MCP: kind_name null, the frontend's own texts).
+  kind_name: string | null;
+  category: string;
+  icon: string;
+  token_is_url: boolean; // the user gives a link (ICS), not a token
+  how_to?: string | null;
+  placeholder?: string | null;
 }
 export const listMyApps = () => send<MyApp[]>("GET", "/api/apps");
 /** OAuth: returns where the browser goes to log in; it comes back on /settings?app=… */
@@ -256,13 +264,19 @@ export interface AppChanges {
   client_id?: string; // "" clears
   client_secret?: string; // empty keeps
 }
-/** A ready-made integration: what it can do and whether the admin sets a key. */
+/** A ready-made integration, as it describes itself (texts in the admin's language). */
 export interface AppKindInfo {
   id: AppKind;
-  label: string;
+  name: string;
+  description: string;
+  category: string; // planning, dev, home, ...: its group in the catalogue
+  icon: string; // a name from components/AppIcon.tsx
   can_write: boolean;
   admin_key: boolean;
   admin_url: boolean; // the admin sets the server's address (Home Assistant)
+  token_is_url: boolean; // users give a link (ICS), not a token
+  admin_key_hint: string | null;
+  url_hint: string | null;
   tools: { name: string; read_only: boolean }[];
 }
 export const getAppKinds = () => send<AppKindInfo[]>("GET", "/admin/apps/kinds");
