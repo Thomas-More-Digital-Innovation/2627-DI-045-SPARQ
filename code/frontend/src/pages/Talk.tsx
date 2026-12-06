@@ -14,7 +14,7 @@ import { AgentAvatar } from "../components/AgentAvatar";
 import { SparqMark } from "../components/SparqMark";
 import { iconButton, primaryButton } from "../components/ui";
 import { useT } from "../i18n";
-import { fetchMe, type Agent } from "../lib/api";
+import { CONNECTOR_KINDS, fetchMe, listConnectorNames, type Agent } from "../lib/api";
 import { client, connect } from "../lib/pipecat";
 import { useAgentChoice } from "../stores/agent";
 import { useAuth } from "../stores/auth";
@@ -49,7 +49,9 @@ export function Talk() {
     } catch {
       // The session may have expired since this page loaded.
       if (!(await fetchMe())) return navigate("/login");
-      setError(t.talk.noConnect);
+      // No LLM, STT or TTS set up: say so, instead of "try again".
+      const kinds = new Set((await listConnectorNames().catch(() => [])).map((c) => c.kind));
+      setError(CONNECTOR_KINDS.every((k) => kinds.has(k)) ? t.talk.noConnect : t.talk.noAi);
     }
   }
 
@@ -173,7 +175,7 @@ function Message({ message, agent }: { message: ConversationMessage; agent: Agen
       <li className="flex items-center gap-2 pl-10 text-sm text-muted">
         <span className="size-1.5 rounded-full bg-teal" />
         {call?.status === "completed" ? t.lookedUp : t.lookingUp}
-        {call?.function_name && `: ${t.actions[call.function_name] ?? call.function_name}`}
+        {call?.function_name && `: ${t.actions[call.function_name] ?? call.function_name.replaceAll("_", " ")}`}
       </li>
     );
   }

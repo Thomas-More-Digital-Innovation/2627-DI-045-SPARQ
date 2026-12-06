@@ -11,13 +11,13 @@ load_dotenv(Path(__file__).parent / ".env", override=True)
 
 from pipecat.runner.run import app, main
 
-from app import admin, agents, auth, connectors, conversations
+from app import admin, agents, apps, auth, connectors, conversations, vault
 from app.guard import RequireLogin
 from app.bot import bot, private_logs  # noqa: F401 - the runner looks up `bot` in this module
 from app.db import init_db
 
 if __name__ == "__main__":
-    connectors.check_secret()
+    vault.check()
     if not os.getenv("PIPECAT_ALLOWED_ORIGINS", "").strip():
         # Empty means "*", and with login cookies any site could then call the API.
         sys.exit("PIPECAT_ALLOWED_ORIGINS is empty: list the frontend origins, see .env.example")
@@ -28,6 +28,7 @@ if __name__ == "__main__":
     app.include_router(agents.router)
     app.include_router(connectors.router)
     app.include_router(conversations.router)
+    app.include_router(apps.router)
     # The runner sets DEBUG logging when it starts; this runs after that, before any session.
     app.router.add_event_handler("startup", private_logs)
     app.add_middleware(RequireLogin)

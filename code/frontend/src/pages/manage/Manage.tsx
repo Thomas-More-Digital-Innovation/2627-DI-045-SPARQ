@@ -10,6 +10,7 @@ export function Manage() {
       tabs={[
         { to: "/manage/users", label: t.manage.users },
         { to: "/manage/connectors", label: t.connectors.tab },
+        { to: "/manage/apps", label: t.apps.tab },
       ]}
     />
   );

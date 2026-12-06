@@ -2,12 +2,13 @@ import { createBrowserRouter, redirect } from "react-router";
 
 import { Layout } from "./components/Layout";
 import {
-  fetchMe, getCatalog, getSummaryChoice, listAgents, listConnectorNames, listConnectors, listConversations, listUsers,
+  fetchMe, getAppKinds, getCatalog, getSummaryChoice, listAgents, listApps, listMyApps, listConnectorNames, listConnectors, listConversations, listUsers,
 } from "./lib/api";
 import { Agents, AgentsError } from "./pages/Agents";
 import { Conversations, ConversationsError } from "./pages/Conversations";
 import { Login } from "./pages/Login";
 import { NotFound } from "./pages/NotFound";
+import { Apps, AppsError } from "./pages/manage/Apps";
 import { Connectors, ConnectorsError } from "./pages/manage/Connectors";
 import { Manage } from "./pages/manage/Manage";
 import { Users, UsersError } from "./pages/manage/Users";
@@ -35,8 +36,8 @@ export const router = createBrowserRouter([
         path: "agents",
         Component: Agents,
         loader: async () => {
-          const [agents, connectors] = await Promise.all([listAgents(), listConnectorNames()]);
-          return { agents, connectors };
+          const [agents, connectors, apps] = await Promise.all([listAgents(), listConnectorNames(), listMyApps()]);
+          return { agents, connectors, apps };
         },
         ErrorBoundary: AgentsError,
       },
@@ -73,6 +74,15 @@ export const router = createBrowserRouter([
               return { catalog, connectors, summary };
             },
             ErrorBoundary: ConnectorsError,
+          },
+          {
+            path: "apps",
+            Component: Apps,
+            loader: async () => {
+              const [apps, kinds] = await Promise.all([listApps(), getAppKinds()]);
+              return { apps, kinds };
+            },
+            ErrorBoundary: AppsError,
           },
         ],
       },

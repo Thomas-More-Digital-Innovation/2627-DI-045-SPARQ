@@ -1,7 +1,7 @@
 """The guard in front of every route: what may be reached, by whom.
 
 Only what Sparq uses gets through: /auth/*, and for a logged-in user /admin/* (which checks
-is_admin itself), /api/agents (which checks ownership itself), /api/connectors, /api/conversations (own only), /start, and the WebRTC offer of
+is_admin itself), /api/agents (which checks ownership itself), /api/connectors, /api/conversations (own only), /api/apps (own logins), /start, and the WebRTC offer of
 a voice session that same user started. Everything else the Pipecat runner offers
 (/api/offer, /client, /docs, websockets, ...) is refused.
 
@@ -22,6 +22,7 @@ from starlette.responses import JSONResponse
 from starlette.types import ASGIApp, Receive, Scope, Send
 
 from app.agents import agent_for_session
+from app.connectors import missing_kinds
 from app.auth import COOKIE, user_from_token
 
 PUBLIC = ("/auth/",)
@@ -56,8 +57,8 @@ class RequireLogin:
         if user is None:
             return await JSONResponse({"detail": "Not logged in"}, 401)(scope, receive, send)
 
-        if path in ("/api/agents", "/api/connectors", "/api/conversations") or path.startswith(
-            ("/admin/", "/api/agents/", "/api/conversations/")
+        if path in ("/api/agents", "/api/connectors", "/api/conversations", "/api/apps") or path.startswith(
+            ("/admin/", "/api/agents/", "/api/conversations/", "/api/apps/")
         ):
             return await self.app(scope, receive, send)
         offer = OFFER.fullmatch(path)
@@ -83,6 +84,9 @@ class RequireLogin:
             agent = await run_in_threadpool(agent_for_session, user, agent_id)
             if agent is None:
                 return await JSONResponse({"detail": "Choose an agent"}, 422)(scope, receive, send)
+            # Without an LLM, STT and TTS the session would start and drop at once.
+            if missing := await run_in_threadpool(missing_kinds):
+                return await JSONResponse({"detail": f"No {', '.join(missing)} connector"}, 409)(scope, receive, send)
             data["body"] = {"user": {**user.public(), "id": user.id}, "agent": agent}
         raw = json.dumps(data).encode()
 

@@ -6,10 +6,8 @@ admin screen only learns whether a key is set. Everyone logged in sees the conne
 names (to choose one for an agent); only admins see and change the rest.
 """
 
-import os
 from typing import Annotated
 
-from cryptography.fernet import Fernet, InvalidToken
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field, StringConstraints
 from sqlalchemy import select, update
@@ -18,28 +16,11 @@ from app.admin import require_admin
 from app.auth import current_user
 from app.db import Connector, Session, Setting
 from app.providers import KINDS, PROVIDERS, Settings, catalog
-
-
-def _fernet() -> Fernet:
-    """Raises ValueError when CONNECTOR_SECRET is missing or not a Fernet key."""
-    return Fernet(os.getenv("CONNECTOR_SECRET", "").strip())
+from app.vault import decrypt, encrypt
 
 
 def _api_key(connector: Connector) -> str | None:
-    if connector.secret is None:
-        return None
-    try:
-        return _fernet().decrypt(connector.secret).decode()
-    except InvalidToken:  # CONNECTOR_SECRET changed since the key was stored
-        raise ValueError(f"The API key of {connector.name} can't be read: enter it again in Manage") from None
-
-
-def check_secret():
-    """At startup: without a valid CONNECTOR_SECRET no API key can be stored or read."""
-    try:
-        _fernet()
-    except ValueError:
-        raise SystemExit("CONNECTOR_SECRET is missing or invalid, see .env.example") from None
+    return decrypt(connector.secret, f"The API key of {connector.name}") if connector.secret else None
 
 
 def seed_local():
@@ -70,6 +51,13 @@ def session_settings(agent: dict, language: str) -> dict[str, Settings]:
             settings[kind] = Settings(connector.provider, _api_key(connector), connector.url, pick_model(connector, models.get(kind)),
                                       pick_voice(connector, agent.get("voice"), language))
     return settings
+
+
+def missing_kinds() -> list[str]:
+    """Kinds without any connector: a voice session can't run then."""
+    with Session() as db:
+        present = set(db.scalars(select(Connector.kind).distinct()))
+    return [kind for kind in KINDS if kind not in present]
 
 
 def summary_settings() -> Settings:
@@ -153,7 +141,7 @@ def _apply(db, connector: Connector, changes: ConnectorChanges):
             raise HTTPException(422, "Voices are for TTS")
         connector.voices = list(dict.fromkeys(v for v in changes.voices if v)) or None
     if api_key:
-        connector.secret = _fernet().encrypt(api_key.encode())
+        connector.secret = encrypt(api_key)
 
     # The URL is the admin's choice (local servers included): admins are trusted with it.
     if not p.url:

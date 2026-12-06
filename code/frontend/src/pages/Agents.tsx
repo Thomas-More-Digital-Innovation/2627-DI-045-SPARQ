@@ -1,5 +1,5 @@
 import { useEffect, useState, type FormEvent, type ReactNode } from "react";
-import { useLoaderData, useRevalidator } from "react-router";
+import { Link, useLoaderData, useRevalidator } from "react-router";
 
 import { AgentAvatar } from "../components/AgentAvatar";
 import { LanguageSelect } from "../components/LanguageSelect";
@@ -8,7 +8,7 @@ import { ghostButton, input, primaryButton } from "../components/ui";
 import { LANGUAGES, useLanguage, useT, type Language } from "../i18n";
 import {
   ApiError, CONNECTOR_KINDS, changeAgent, createAgent, deleteAgent, listUsers, shareAgent,
-  type Agent, type AgentConnectors, type ConnectorKind, type ConnectorName, type ManagedUser,
+  type Agent, type AgentConnectors, type ConnectorKind, type ConnectorName, type ManagedUser, type MyApp,
 } from "../lib/api";
 import { toPhoto } from "../lib/photo";
 import { matches } from "../lib/search";
@@ -24,7 +24,7 @@ export function AgentsError() {
 export function Agents() {
   const t = useT().agents;
   // Agents: own first, then those shared with you. Connectors: what an agent can use.
-  const { agents: all, connectors } = useLoaderData<{ agents: Agent[]; connectors: ConnectorName[] }>();
+  const { agents: all, connectors, apps } = useLoaderData<{ agents: Agent[]; connectors: ConnectorName[]; apps: MyApp[] }>();
   const [editing, setEditing] = useState<Agent | "new" | null>(null);
   const [query, setQuery] = useState("");
   const agents = all.filter((a) => matches(query, a.name, a.system_prompt));
@@ -42,16 +42,16 @@ export function Agents() {
         )}
       </div>
 
-      {editing === "new" && <AgentForm connectors={connectors} onDone={() => setEditing(null)} />}
+      {editing === "new" && <AgentForm connectors={connectors} apps={apps} onDone={() => setEditing(null)} />}
 
       <ul className="grid gap-4">
         {agents.map((agent) =>
           editing !== "new" && editing?.id === agent.id ? (
             <li key={agent.id}>
-              <AgentForm agent={agent} connectors={connectors} onDone={() => setEditing(null)} />
+              <AgentForm agent={agent} connectors={connectors} apps={apps} onDone={() => setEditing(null)} />
             </li>
           ) : (
-            <AgentCard key={agent.id} agent={agent} onEdit={() => setEditing(agent)} />
+            <AgentCard key={agent.id} agent={agent} apps={apps} onEdit={() => setEditing(agent)} />
           ),
         )}
         {agents.length === 0 && editing === null && (
@@ -62,7 +62,7 @@ export function Agents() {
   );
 }
 
-function AgentCard({ agent, onEdit }: { agent: Agent; onEdit: () => void }) {
+function AgentCard({ agent, apps, onEdit }: { agent: Agent; apps: MyApp[]; onEdit: () => void }) {
   const t = useT().agents;
   const { revalidate } = useRevalidator();
   const [confirming, setConfirming] = useState(false);
@@ -93,6 +93,16 @@ function AgentCard({ agent, onEdit }: { agent: Agent; onEdit: () => void }) {
         </p>
         <p className="text-sm text-ink/80">{[agent.role, LANGUAGES[agent.language]].filter(Boolean).join(" · ")}</p>
         <p className="line-clamp-2 text-sm text-muted">{agent.system_prompt ?? t.sharedWithYou}</p>
+        {agent.apps.length > 0 && (
+          <p className="mt-2 flex flex-wrap gap-1.5">
+            {apps.filter((a) => agent.apps.includes(a.id)).map((a) => (
+              <Link key={a.id} to="/settings" title={a.connected ? undefined : t.connectApp}
+                className={`rounded-full px-2.5 py-0.5 text-xs ${a.connected ? "bg-lavender-soft" : "bg-ember-soft"}`}>
+                {a.name}{!a.connected && ` · ${t.notConnected}`}
+              </Link>
+            ))}
+          </p>
+        )}
       </div>
       {confirming ? (
         <div className="flex items-center gap-2" role="alertdialog" aria-label={t.delete}>
@@ -202,7 +212,12 @@ function SharePanel({ agent, onDone }: { agent: Agent; onDone: () => void }) {
   );
 }
 
-function AgentForm({ agent, connectors, onDone }: { agent?: Agent; connectors: ConnectorName[]; onDone: () => void }) {
+function AgentForm({ agent, connectors, apps, onDone }: {
+  agent?: Agent;
+  connectors: ConnectorName[];
+  apps: MyApp[];
+  onDone: () => void;
+}) {
   const t = useT().agents;
   const language = useLanguage((s) => s.language); // a new agent: the app's language
   const { revalidate } = useRevalidator();
@@ -240,6 +255,7 @@ function AgentForm({ agent, connectors, onDone }: { agent?: Agent; connectors: C
       models: Object.fromEntries(CONNECTOR_KINDS.map((kind) => [kind, String(form.get(`model_${kind}`) ?? "")])),
       language: String(form.get("language")) as Language,
       voice: String(form.get("voice") ?? ""),
+      apps: form.getAll("apps").map(Number),
     };
     setBusy(true);
     setError(null);
@@ -303,6 +319,21 @@ function AgentForm({ agent, connectors, onDone }: { agent?: Agent; connectors: C
       </label>
 
       <ConnectorFields agent={agent} connectors={connectors} />
+
+      {apps.length > 0 && (
+        <fieldset>
+          <legend className="mb-1 px-1 text-sm font-medium">{t.apps}</legend>
+          <p className="mb-2 px-1 text-sm text-muted">{t.appsHint}</p>
+          <div className="flex flex-wrap gap-2">
+            {apps.map((a) => (
+              <label key={a.id} className="flex cursor-pointer items-center gap-2 rounded-full bg-field px-4 py-2 text-sm has-checked:bg-lavender-soft has-checked:ring-1 has-checked:ring-lavender">
+                <input type="checkbox" name="apps" value={a.id} defaultChecked={agent?.apps.includes(a.id)} className="size-4 accent-ink" />
+                {a.name}
+              </label>
+            ))}
+          </div>
+        </fieldset>
+      )}
 
       {error && <p role="alert" className="text-sm text-flame">{error}</p>}
 

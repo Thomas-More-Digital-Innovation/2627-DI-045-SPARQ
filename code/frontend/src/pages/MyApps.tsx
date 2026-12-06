@@ -1,0 +1,125 @@
+import { useEffect, useState, type FormEvent } from "react";
+import { useSearchParams } from "react-router";
+
+import { ghostButton, input, primaryButton } from "../components/ui";
+import { useT } from "../i18n";
+import { ApiError, connectApp, disconnectApp, listMyApps, setAppToken, type MyApp } from "../lib/api";
+
+const card = "rounded-[2rem] bg-white shadow-[0_20px_60px_-20px_rgb(29_27_34/0.15)]";
+
+/** Settings: connect your own account to the apps your agents use (shared or login-free apps need nothing). */
+export function MyApps() {
+  const t = useT().myApps;
+  const [apps, setApps] = useState<MyApp[] | null>(null);
+  const [failed, setFailed] = useState(false);
+  // Back from an OAuth login: ?app=connected or ?app=failed
+  const [params, setParams] = useSearchParams();
+  const result = params.get("app");
+
+  const own = (a: MyApp) => a.auth === "oauth" || a.auth === "token";
+  // Connected but no longer used: still listed, so you can disconnect.
+  const load = () => listMyApps().then((all) => setApps(all.filter((a) => own(a) && (a.used || a.connected))),
+    () => setFailed(true));
+  useEffect(() => {
+    load();
+  }, []);
+
+  if (apps !== null && apps.length === 0) return null; // no apps set up: nothing to connect
+  return (
+    <section className="mt-12">
+      <h2 className="text-xl font-semibold">{t.title}</h2>
+      <p className="mt-1 mb-4 text-muted">{t.intro}</p>
+      {result && (
+        <p role="status" className={`mb-4 flex items-center justify-between gap-3 rounded-2xl px-4 py-3 text-sm ${
+          result === "connected" ? "bg-teal-soft" : "bg-ember-soft"}`}>
+          {result === "connected" ? t.connectedNow : t.connectFailed}
+          <button className="text-muted hover:text-ink" aria-label={t.close} onClick={() => setParams({})}>×</button>
+        </p>
+      )}
+      {failed && <p role="alert" className="text-flame">{t.loadFailed}</p>}
+      <ul className={`overflow-hidden ${card}`}>
+        {apps === null && !failed && <li className="px-6 py-4 text-muted">…</li>}
+        {apps?.map((app) => <Row key={app.id} app={app} onChange={load} />)}
+      </ul>
+    </section>
+  );
+}
+
+function Row({ app, onChange }: { app: MyApp; onChange: () => void }) {
+  const t = useT().myApps;
+  const [entering, setEntering] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  async function act(action: () => Promise<unknown>) {
+    setBusy(true);
+    setError(null);
+    try {
+      await action();
+      setEntering(false);
+      onChange();
+    } catch (err) {
+      setError(err instanceof ApiError && err.status === 422 && app.kind === "ics" ? t.badLink : t.failed);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function login() {
+    setBusy(true);
+    setError(null);
+    try {
+      window.location.assign((await connectApp(app.id)).url); // the app's own login page
+    } catch {
+      setError(t.failed);
+      setBusy(false);
+    }
+  }
+
+  function saveToken(e: FormEvent<HTMLFormElement>) {
+    e.preventDefault();
+    const token = String(new FormData(e.currentTarget).get("token"));
+    act(() => setAppToken(app.id, token));
+  }
+
+  const rights = app.access === "read" ? t.readOnly : app.confirm ? t.writeConfirm : t.writeDirect;
+  return (
+    <li className="flex flex-wrap items-center gap-x-4 gap-y-3 border-b border-line px-6 py-4 last:border-b-0">
+      <div className="min-w-0 flex-1">
+        <p className="font-medium">{app.name}</p>
+        <p className="text-sm text-muted">
+          {app.connected ? t.connected : t.notConnected} · {rights}
+        </p>
+      </div>
+      {!entering && (
+        app.connected ? (
+          <button className={ghostButton} disabled={busy} onClick={() => act(() => disconnectApp(app.id))}>{t.disconnect}</button>
+        ) : app.auth === "oauth" ? (
+          <button className={`${ghostButton} text-ink ring-1 ring-line`} disabled={busy} onClick={login}>{t.connect}</button>
+        ) : (
+          <button className={`${ghostButton} text-ink ring-1 ring-line`} onClick={() => setEntering(true)}>{t.connect}</button>
+        )
+      )}
+      {entering && (
+        <form onSubmit={saveToken} className="flex w-full flex-wrap gap-2">
+          {(t.howTo[app.kind] || app.token_url) && (
+            <p className="w-full text-sm text-muted">
+              {t.howTo[app.kind]}{" "}
+              {app.token_url && (
+                <a href={app.token_url} target="_blank" rel="noopener noreferrer" className="font-medium text-ink underline">
+                  {t.getToken}
+                </a>
+              )}
+            </p>
+          )}
+          {/* A secret link (ICS) or token: hidden like a password. */}
+          <input className={`${input} min-w-0 flex-1`} name="token" type="password" autoComplete="off"
+            placeholder={t.placeholders[app.kind] ?? t.tokenPlaceholder} maxLength={4096} required aria-label={t.enterToken} />
+          <button className={primaryButton} disabled={busy}>{t.save}</button>
+          <button type="button" className={ghostButton} onClick={() => setEntering(false)}>{t.cancel}</button>
+        </form>
+      )}
+      {error && <p role="alert" className="w-full text-sm text-flame">{error}</p>}
+    </li>
+  );
+}

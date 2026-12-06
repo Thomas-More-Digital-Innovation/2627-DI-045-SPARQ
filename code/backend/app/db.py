@@ -67,6 +67,39 @@ class Connector(Base):
     is_default: Mapped[bool] = mapped_column(default=False)
 
 
+class App(Base):
+    """An app connector: a ready-made integration (kind ics, trello: app.integrations) or an
+    MCP server by URL (kind mcp), whose tools agents can use. Each user logs in
+    with their own account (auth "oauth" or "token"), or none is needed ("none").
+    access "read": only tools that say they only read; "write": all, then confirm: whether
+    the agent must ask the user first (app.app_tools)."""
+
+    __tablename__ = "apps"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    kind: Mapped[str] = mapped_column(String(20), server_default="mcp")
+    name: Mapped[str] = mapped_column(String(60))
+    url: Mapped[str | None] = mapped_column(String(500))  # MCP only
+    admin_key: Mapped[bytes | None] = mapped_column(LargeBinary)  # e.g. Trello's API key, encrypted
+    auth: Mapped[str] = mapped_column(String(10))  # none, oauth, token (each user) or shared
+    shared_token: Mapped[bytes | None] = mapped_column(LargeBinary)  # auth shared: the admin's, encrypted
+    access: Mapped[str] = mapped_column(String(10), default="read")  # read or write
+    confirm: Mapped[bool] = mapped_column(default=True)
+    # OAuth client of Sparq at this server: registered automatically, or set by the admin.
+    client_id: Mapped[str | None] = mapped_column(String(500))
+    client_secret: Mapped[bytes | None] = mapped_column(LargeBinary)  # encrypted (app.vault)
+
+
+class AppLogin(Base):
+    """One user's login at one app: their token(s), encrypted (app.vault)."""
+
+    __tablename__ = "app_logins"
+
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), primary_key=True)
+    app_id: Mapped[int] = mapped_column(ForeignKey("apps.id", ondelete="CASCADE"), primary_key=True)
+    secret: Mapped[bytes] = mapped_column(LargeBinary)  # JSON: access/refresh token, expiry, token URL
+
+
 class Setting(Base):
     """App-wide settings by key, e.g. "summary": which LLM connector and model summarise."""
 
@@ -118,6 +151,7 @@ class Agent(Base):
     models: Mapped[dict | None] = mapped_column(JSON)  # kind -> one of its connector's models
     language: Mapped[str] = mapped_column(String(8), server_default="en")  # what it speaks and hears
     voice: Mapped[str | None] = mapped_column(String(200))  # one of the TTS connector's voices
+    apps: Mapped[list | None] = mapped_column(JSON)  # ids of the app connectors it may use
 
     owner: Mapped[User | None] = relationship(lazy="joined")
     shares: Mapped[list["AgentShare"]] = relationship(lazy="selectin", cascade="all, delete-orphan")
@@ -145,6 +179,11 @@ def init_db() -> bool:
         db.execute(text("ALTER TABLE connectors ADD COLUMN IF NOT EXISTS models JSON"))
         db.execute(text("ALTER TABLE agents DROP COLUMN IF EXISTS voices"))  # now one voice
         db.execute(text("ALTER TABLE agents ADD COLUMN IF NOT EXISTS voice VARCHAR(200)"))
+        db.execute(text("ALTER TABLE agents ADD COLUMN IF NOT EXISTS apps JSON"))
+        db.execute(text("ALTER TABLE apps ADD COLUMN IF NOT EXISTS kind VARCHAR(20) NOT NULL DEFAULT 'mcp'"))
+        db.execute(text("ALTER TABLE apps ADD COLUMN IF NOT EXISTS admin_key BYTEA"))
+        db.execute(text("ALTER TABLE apps ADD COLUMN IF NOT EXISTS shared_token BYTEA"))
+        db.execute(text("ALTER TABLE apps ALTER COLUMN url DROP NOT NULL"))
         if not db.scalar(text(
             "SELECT 1 FROM information_schema.columns WHERE table_name = 'agents' AND column_name = 'language'"
         )):

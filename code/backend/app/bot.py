@@ -1,6 +1,6 @@
 """The voice pipeline: microphone -> STT -> LLM (with tools) -> TTS -> speaker.
 
-What is said stays in memory: when the session ends the agent's LLM summarises it,
+What is said stays in memory: when the session ends the summary LLM summarises it,
 only the summary is stored (app.conversations), and the logs never contain it."""
 
 import asyncio
@@ -25,6 +25,7 @@ from pipecat.transports.base_transport import BaseTransport, TransportParams
 from pipecat.workers.runner import WorkerRunner
 
 from app.config import DEFAULT_LANGUAGE, LANGUAGES, language_name
+from app.app_tools import AppTools
 from app.auth import now
 from app.connectors import session_settings
 from app.conversations import summarise_and_save
@@ -38,14 +39,20 @@ def build_worker(
     language: str,
     agent: dict,
     http: aiohttp.ClientSession,
+    apps: AppTools,
 ) -> tuple[PipelineWorker, LLMContext]:
     """Assemble the voice pipeline for one session."""
-    context = LLMContext(tools=TOOLS)
+    context = LLMContext(tools=[*TOOLS, *apps.schemas])
+    apps.context = context
     user_aggregator, assistant_aggregator = LLMContextAggregatorPair(
         context,
         user_params=LLMUserAggregatorParams(vad_analyzer=SileroVADAnalyzer()),
     )
-    llm = create("llm", services["llm"], language, http, agent_prompt(agent))
+    # The date: tools take dates, and models don't know which day it is.
+    prompt = (agent_prompt(agent) + f"\n\nToday is {datetime.now().astimezone():%A %Y-%m-%d}."
+              + "".join(f"\n\n{note}" for note in apps.notes))
+    llm = create("llm", services["llm"], language, http, prompt)
+    apps.register(llm)
     pipeline = Pipeline(
         [
             transport.input(),
@@ -113,7 +120,18 @@ async def run_session(runner_args: RunnerArguments, http: aiohttp.ClientSession)
     language = session_language(agent)
     # The agent's connectors (or the defaults) with their API keys, models and voice.
     services = await asyncio.to_thread(session_settings, agent, language)
-    worker, context = build_worker(transport, services, language, agent, http)
+    user = runner_args.body.get("user") or {}
+    # The agent's apps, each with this user's own login (closed again when the session ends).
+    apps = AppTools(user.get("id"), agent.get("apps") or [])
+    await apps.open()
+    try:
+        await converse(runner_args, transport, services, language, agent, http, apps)
+    finally:
+        await apps.close()
+
+
+async def converse(runner_args, transport, services, language, agent, http, apps):
+    worker, context = build_worker(transport, services, language, agent, http, apps)
     started_at = now()
     runner = WorkerRunner(handle_sigint=runner_args.handle_sigint)
     await runner.add_workers(worker)

@@ -18,7 +18,7 @@ from sqlalchemy import or_, select
 
 from app.auth import LanguageCode, current_user
 from app.config import DEFAULT_LANGUAGE
-from app.db import Agent, AgentShare, Connector, Session, User
+from app.db import Agent, AgentShare, App, Connector, Session, User
 from app.providers import KINDS
 
 MAX_PHOTO = 1024 * 1024  # bytes; the frontend scales photos down to 512 px first
@@ -57,6 +57,7 @@ def agent_for_session(user: User, agent_id) -> dict | None:
             "models": agent.models or {},
             "language": agent.language,
             "voice": agent.voice,
+            "apps": agent.apps or [],
         }
 
 
@@ -78,6 +79,7 @@ def _public(user: User, agent: Agent) -> dict:
         "models": (agent.models or {}) if mine else None,
         "language": agent.language,
         "voice": agent.voice if mine else None,
+        "apps": agent.apps or [],  # for everyone: which apps to connect to use it fully
         # The version makes browsers fetch a changed photo instead of their cached copy.
         "photo_url": f"/api/agents/{agent.id}/photo?v={int(agent.updated_at.timestamp())}" if agent.photo_type else None,
     }
@@ -120,6 +122,7 @@ class AgentChanges(BaseModel):
     models: dict[str, Model] | None = None
     language: LanguageCode | None = None
     voice: Model | None = None  # one of the TTS connector's voices; "" = the default
+    apps: list[int] | None = Field(None, max_length=100)  # app connectors it may use; replaces all
 
 
 class NewAgent(BaseModel):
@@ -133,6 +136,7 @@ class NewAgent(BaseModel):
     models: dict[str, Model] | None = None
     language: LanguageCode = DEFAULT_LANGUAGE
     voice: Model | None = None
+    apps: list[int] | None = Field(None, max_length=100)
 
 
 def _set_photo(agent: Agent, data_url: str | None):
@@ -160,6 +164,15 @@ def _set_connectors(db, agent: Agent, chosen: dict[str, int | None] | None):
         ) is None:
             raise HTTPException(422, f"Unknown {kind.upper()} connector")
         setattr(agent, f"{kind}_connector_id", connector_id)
+
+
+def _set_apps(db, agent: Agent, app_ids: list[int] | None):
+    if app_ids is None:
+        return
+    wanted = sorted(set(app_ids))
+    if len(db.scalars(select(App.id).where(App.id.in_(wanted))).all()) != len(wanted):
+        raise HTTPException(422, "Unknown app")
+    agent.apps = wanted or None
 
 
 def _connector(db, agent: Agent, kind: str) -> Connector | None:
@@ -194,6 +207,7 @@ def create_agent(body: NewAgent, user: User = Depends(current_user)):
     with Session() as db:
         _set_connectors(db, agent, body.connectors)
         _set_models_and_voice(db, agent, body.models, body.voice)
+        _set_apps(db, agent, body.apps)
         db.add(agent)
         db.commit()
         db.refresh(agent)
@@ -223,6 +237,7 @@ def change_agent(agent_id: int, changes: AgentChanges, user: User = Depends(curr
         if changes.language is not None:
             agent.language = changes.language
         _set_models_and_voice(db, agent, changes.models, changes.voice)
+        _set_apps(db, agent, changes.apps)
         agent.updated_at = datetime.now()  # also when only the photo changed: new photo URL
         db.commit()
         db.refresh(agent)

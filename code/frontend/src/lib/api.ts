@@ -98,6 +98,7 @@ export interface Agent {
   models: Partial<Record<ConnectorKind, string>> | null; // only for the owner; missing: connector's first
   language: Language; // the agent speaks and listens in this language
   voice: string | null; // only for the owner; null: the default
+  apps: number[]; // app connectors it may use
 }
 
 /** Per kind the chosen connector id; null = the default. */
@@ -113,6 +114,7 @@ export interface AgentChanges {
   models?: Partial<Record<ConnectorKind, string>>; // one of the connector's models; "" = its first
   language?: Language;
   voice?: string; // one of the TTS connector's voices; "" = the default
+  apps?: number[];
 }
 
 export const listAgents = () => send<Agent[]>("GET", "/api/agents");
@@ -201,3 +203,70 @@ export interface SummaryChoice {
 export const getSummaryChoice = () => send<SummaryChoice>("GET", "/admin/connectors/summary");
 export const setSummaryChoice = (choice: SummaryChoice) => send<SummaryChoice>("PUT", "/admin/connectors/summary", choice);
 export const deleteConnector = (id: number) => send<void>("DELETE", `/admin/connectors/${id}`);
+
+// --- App connectors (MCP) ---------------------------------------------------------
+
+/** token/oauth: each user their own; shared: one login the admin sets, for everyone. */
+export type AppAuth = "none" | "oauth" | "token" | "shared";
+/** mcp: your own MCP server; the others are ready-made integrations (backend app/integrations). */
+export type AppKind = "mcp" | "ics" | "trello" | "home_assistant" | "github";
+export type AppAccess = "read" | "write";
+
+/** An app as a user sees it: whether they are connected with their own account. */
+export interface MyApp {
+  id: number;
+  kind: AppKind;
+  name: string;
+  auth: AppAuth;
+  access: AppAccess;
+  confirm: boolean;
+  connected: boolean;
+  used: boolean; // an agent this user can talk to uses it
+  token_url: string | null; // where to create your token (e.g. Trello)
+}
+export const listMyApps = () => send<MyApp[]>("GET", "/api/apps");
+/** OAuth: returns where the browser goes to log in; it comes back on /settings?app=… */
+export const connectApp = (id: number) => send<{ url: string }>("POST", `/api/apps/${id}/connect`, {});
+export const setAppToken = (id: number, token: string) => send<void>("PUT", `/api/apps/${id}/token`, { token });
+export const disconnectApp = (id: number) => send<void>("DELETE", `/api/apps/${id}/login`);
+
+/** Admins: an MCP server by URL, and what agents may do with it. */
+export interface ManagedApp {
+  id: number;
+  kind: AppKind;
+  name: string;
+  url: string | null; // MCP only
+  auth: AppAuth;
+  access: AppAccess;
+  confirm: boolean; // write: ask the user first
+  client_id: string | null; // OAuth client; empty: registered automatically
+  has_client_secret: boolean;
+  has_admin_key: boolean;
+  has_shared_token: boolean;
+}
+export interface AppChanges {
+  kind?: AppKind; // only when creating
+  name?: string;
+  admin_key?: string; // e.g. Trello's API key; empty keeps
+  url?: string; // changing it (or auth) logs every user out of this app
+  auth?: AppAuth;
+  shared_token?: string; // auth shared: the token (ICS: the link); empty keeps
+  access?: AppAccess;
+  confirm?: boolean;
+  client_id?: string; // "" clears
+  client_secret?: string; // empty keeps
+}
+/** A ready-made integration: what it can do and whether the admin sets a key. */
+export interface AppKindInfo {
+  id: AppKind;
+  label: string;
+  can_write: boolean;
+  admin_key: boolean;
+  admin_url: boolean; // the admin sets the server's address (Home Assistant)
+  tools: { name: string; read_only: boolean }[];
+}
+export const getAppKinds = () => send<AppKindInfo[]>("GET", "/admin/apps/kinds");
+export const listApps = () => send<ManagedApp[]>("GET", "/admin/apps");
+export const createApp = (app: AppChanges) => send<ManagedApp>("POST", "/admin/apps", app);
+export const changeApp = (id: number, changes: AppChanges) => send<ManagedApp>("PATCH", `/admin/apps/${id}`, changes);
+export const deleteApp = (id: number) => send<void>("DELETE", `/admin/apps/${id}`);

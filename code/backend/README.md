@@ -33,6 +33,10 @@ main.py            entry point: checks config, creates tables, adds login, start
 app/config.py      languages and the rules every agent gets
 app/providers.py   the Pipecat providers a connector can use, and how each is built
 app/conversations.py /api/conversations: per conversation a summary, made by the agent's LLM at the end
+app/apps.py        /admin/apps and /api/apps: app connectors (ready-made integrations and MCP servers), each user's own login (OAuth or token) or a shared one
+app/integrations/   ready-made: ICS calendar, Trello, Home Assistant, GitHub (one module each)
+app/app_tools.py   per voice session: the agent's apps as tools, read/write rules, asking before changing
+app/vault.py       encryption of stored secrets (CONNECTOR_SECRET)
 app/connectors.py  /admin/connectors (admins) and /api/connectors: AI services, encrypted keys
 app/bot.py         the voice pipeline per session
 app/tools/         actions the assistant can take
@@ -53,6 +57,7 @@ app/cli.py         create the first admin
 - Only `/auth/*`, `/admin/*` (admins only), `/api/agents` (checks ownership), `/api/connectors` (names only), `/start` and the offer of your own voice session are reachable; every other route of the Pipecat runner is refused, WebSockets included. The bot gets the user and the agent from the database, never from the client; the client only names an agent, and may only use shared ones and its own.
 - Connector API keys are encrypted (Fernet, `CONNECTOR_SECRET`) and never sent back to the browser; the bot reads them from the database, they are not part of the session data. A connector URL is the admin's choice and may point anywhere the backend can reach, so only give admin rights to trusted people. Models and voices an agent uses must be allowed by its connector.
 - Conversations are never stored: what is said stays in memory during the session; at the end the agent's LLM summarises it and only the summary is saved (visible to that user only, who can delete it). The logs run at INFO (`LOG_LEVEL`), because Pipecat's DEBUG logs contain what is said.
+- App connectors (MCP): admins add an MCP server by URL and choose what agents may do there: only read (only tools the server marks read-only), or also write, optionally only after the user agreed (enforced in code: the tool runs only when the same call was proposed before the user's last words). Each user connects their own account in Settings (OAuth with discovery, dynamic client registration and PKCE, or a personal token); tokens are encrypted and only sent to that app's URL: changing the URL or login type logs everyone out of that app. The OAuth login returns to `PUBLIC_URL`/api/apps/callback, and only completes for the user who started it. An admin can instead set one shared token for everyone. User-given links (ICS) must point to public internet addresses; the Home Assistant address is set by the admin and may be on the local network.
 - Agent photos: at most 1 MB, JPEG/PNG/WebP, recognised by their bytes (not by name or declared type); served only to users who may use the agent.
 - Changes (POST, PUT, PATCH) must be sent as JSON, so another site, even another port on localhost, cannot make a logged-in browser change anything. Paths with `.` or `..` segments are refused (nginx forwards paths as sent).
 - Admins cannot demote or delete themselves, so there is always an admin left. Deleting a user logs them out at once.
