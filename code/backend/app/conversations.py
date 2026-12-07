@@ -1,9 +1,9 @@
-"""Conversation history: per conversation only a summary, made when it ends by the summary
+"""Conversation history: per conversation of some substance only a summary, made when it ends by the summary
 LLM (Manage > AI connectors), the same for every agent.
 What was said is never stored: not in the database, not in the logs (see app.bot)."""
 
 import asyncio
-from datetime import datetime
+from datetime import datetime, timedelta
 
 from fastapi import APIRouter, Depends, HTTPException
 from loguru import logger
@@ -18,6 +18,10 @@ from app.providers import create
 
 MAX_TRANSCRIPT = 30_000  # characters, the end of the conversation: fits any model's context
 TIMEOUT = 60  # seconds: a hanging LLM must not keep the session around
+# Only a conversation of some substance gets a summary (and a place in the history):
+# at least this long, or this many words said by the user and the agent together.
+MIN_DURATION = timedelta(minutes=5)
+MIN_WORDS = 150
 
 
 def _transcript(context: LLMContext) -> str:
@@ -58,9 +62,16 @@ def save(user_id: int, agent: dict, started_at: datetime, summary: str | None):
         db.commit()
 
 
+def worth_summarising(transcript: str, started_at: datetime) -> bool:
+    """Something said by the user, and long enough or enough words (MIN_DURATION, MIN_WORDS)."""
+    if not transcript:
+        return False
+    return now() - started_at >= MIN_DURATION or len(transcript.split()) >= MIN_WORDS
+
+
 async def summarise_and_save(context, language: str, http, user_id: int | None, agent: dict, started_at: datetime):
-    """After a session. Without anything said by the user, nothing is saved."""
-    if not user_id or not _transcript(context):
+    """After a session. A short conversation (see worth_summarising) is not saved."""
+    if not user_id or not worth_summarising(_transcript(context), started_at):
         return
     try:
         summary = await asyncio.wait_for(summarise(context, language, http), TIMEOUT)

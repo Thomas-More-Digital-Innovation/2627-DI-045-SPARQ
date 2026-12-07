@@ -1,4 +1,4 @@
-import { useState, type FormEvent } from "react";
+import { useState, type SubmitEvent } from "react";
 import { useLoaderData, useRevalidator } from "react-router";
 
 import { Field } from "../../components/Field";
@@ -216,7 +216,7 @@ function AppForm({ app, kind, look, kinds, onDone }: {
   const sharedKept = !!app?.has_shared_token && app.auth === "shared" && !urlChanged;
   const authKinds = info ? (["token", "shared"] as const) : (["oauth", "token", "shared", "none"] as const);
 
-  async function save(e: FormEvent<HTMLFormElement>) {
+  async function save(e: SubmitEvent<HTMLFormElement>) {
     e.preventDefault();
     const form = new FormData(e.currentTarget);
     const field = (name: string) => String(form.get(name) ?? "");

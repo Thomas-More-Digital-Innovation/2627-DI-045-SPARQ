@@ -1,4 +1,4 @@
-import { useState, type FormEvent } from "react";
+import { useState, type SubmitEvent } from "react";
 import { useLoaderData, useRevalidator } from "react-router";
 
 import { Field } from "../../components/Field";
@@ -210,7 +210,7 @@ function ConnectorForm({ kind, providers, connector, onDone }: {
   // The saved key goes to the URL: a new URL needs the key again (the backend checks too).
   const keyKept = connector?.has_key && url.trim() === (connector.url ?? "");
 
-  async function save(e: FormEvent<HTMLFormElement>) {
+  async function save(e: SubmitEvent<HTMLFormElement>) {
     e.preventDefault();
     const form = new FormData(e.currentTarget);
     const field = (name: string) => String(form.get(name) ?? "");

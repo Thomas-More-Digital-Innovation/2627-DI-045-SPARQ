@@ -1,4 +1,4 @@
-import { useEffect, useState, type FormEvent } from "react";
+import { useEffect, useState, type SubmitEvent } from "react";
 import { useSearchParams } from "react-router";
 
 import { badge, badgeWarn, card, ghostButton, input, primaryButton, secondaryButton } from "../components/ui";
@@ -75,7 +75,7 @@ function Row({ app, onChange }: { app: MyApp; onChange: () => void }) {
     }
   }
 
-  function saveToken(e: FormEvent<HTMLFormElement>) {
+  function saveToken(e: SubmitEvent<HTMLFormElement>) {
     e.preventDefault();
     const token = String(new FormData(e.currentTarget).get("token"));
     act(() => setAppToken(app.id, token));

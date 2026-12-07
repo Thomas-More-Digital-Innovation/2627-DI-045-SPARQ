@@ -1,4 +1,4 @@
-import { useEffect, useState, type FormEvent, type ReactNode } from "react";
+import { useEffect, useState, type SubmitEvent, type ReactNode } from "react";
 import { Link, useLoaderData, useNavigate, useRevalidator } from "react-router";
 
 import { AgentAvatar } from "../components/AgentAvatar";
@@ -22,6 +22,8 @@ export function AgentsError() {
   return <p role="alert" className="text-flame">{useT().agents.loadFailed}</p>;
 }
 
+const SEARCH_AGENTS_FROM = 5;
+
 /** Agents: your own (private unless you are an admin and share them) and those shared with you. */
 export function Agents() {
   const t = useT().agents;
@@ -35,7 +37,8 @@ export function Agents() {
     <section className="mx-auto w-full max-w-4xl px-5 pt-8 pb-20 sm:pt-12">
       <PageTitle title={t.title} intro={t.intro} />
       <div className="mb-6 flex flex-wrap items-center gap-3">
-        <SearchInput value={query} onChange={setQuery} label={t.search} />
+        {/* Searching only helps once there are more than a few, as on the talk page. */}
+        {all.length >= SEARCH_AGENTS_FROM && <SearchInput value={query} onChange={setQuery} label={t.search} />}
         {editing === null && (
           <button className={primaryButton} onClick={() => setEditing("new")}>
             + {t.new}
@@ -269,7 +272,7 @@ function AgentForm({ agent, connectors, apps, onDone }: {
     }
   }
 
-  async function save(e: FormEvent<HTMLFormElement>) {
+  async function save(e: SubmitEvent<HTMLFormElement>) {
     e.preventDefault();
     const form = new FormData(e.currentTarget);
     const changes = {

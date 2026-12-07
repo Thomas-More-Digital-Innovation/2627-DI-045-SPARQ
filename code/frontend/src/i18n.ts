@@ -166,9 +166,9 @@ const en = {
   },
   conversations: {
     title: "Conversations",
-    intro: "A summary of each conversation, made when it ends. What was said is never stored.",
+    intro: "A summary of each conversation of at least 5 minutes or a fair amount said, made when it ends. What was said is never stored.",
     search: "Search conversations",
-    empty: "No conversations yet. After a conversation its summary appears here.",
+    empty: "No conversations yet. After a longer conversation its summary appears here.",
     noResults: "No conversations found.",
     minutes: "{count} min",
     noSummary: "No summary could be made of this conversation.",
@@ -464,9 +464,9 @@ const nl: Texts = {
   },
   conversations: {
     title: "Gesprekken",
-    intro: "Een samenvatting van elk gesprek, gemaakt als het afloopt. Wat er gezegd is, wordt nooit bewaard.",
+    intro: "Een samenvatting van elk gesprek van minstens 5 minuten of waarin flink wat gezegd is, gemaakt als het afloopt. Wat er gezegd is, wordt nooit bewaard.",
     search: "Zoek gesprekken",
-    empty: "Nog geen gesprekken. Na een gesprek verschijnt hier de samenvatting.",
+    empty: "Nog geen gesprekken. Na een langer gesprek verschijnt hier de samenvatting.",
     noResults: "Geen gesprekken gevonden.",
     minutes: "{count} min",
     noSummary: "Van dit gesprek kon geen samenvatting gemaakt worden.",

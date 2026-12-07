@@ -1,4 +1,4 @@
-import { useState, type FormEvent } from "react";
+import { useState, type SubmitEvent } from "react";
 import { Link } from "react-router";
 
 import { LanguageSelect } from "../components/LanguageSelect";
@@ -15,7 +15,7 @@ export function Profile() {
   const user = useAuth((s) => s.user)!; // the Layout route only renders with a user
   const [status, setStatus] = useState<Status>("idle");
 
-  async function save(e: FormEvent<HTMLFormElement>) {
+  async function save(e: SubmitEvent<HTMLFormElement>) {
     e.preventDefault();
     const form = new FormData(e.currentTarget);
     setStatus("saving");
