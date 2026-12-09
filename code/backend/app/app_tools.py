@@ -5,14 +5,18 @@ Each app gets its own connection, with the user's own login. What the LLM may us
 the app's settings (app.apps):
   read                only the tools the server marks as read-only (readOnlyHint)
   write               all tools
-  write + confirm     a tool that may change something runs only after the user has spoken
-                      since the agent proposed it: the first call returns "ask first".
+  write + confirm     a tool that may change something runs only when the agent proposed
+                      exactly that call in its previous turn and the user has answered once
+                      since: the first call returns "ask first". Older proposals don't count.
 Apps that are not connected, or not reachable, are left out (the agent is told why).
+A key or token whose expiry date (app.expiry) has passed is still tried (the date may be
+wrong), but the agent is told, so it can say who replaces it and where if the app fails.
 """
 
 import asyncio
 import json
 import re
+from datetime import date
 
 import httpx2 as httpx
 from loguru import logger
@@ -25,7 +29,7 @@ from pipecat.services.llm_service import FunctionCallParams
 from sqlalchemy import select
 
 from app.apps import access_token, admin_key
-from app.db import App, Session
+from app.db import App, AppLogin, Session
 from app.integrations import INTEGRATIONS, Tool
 
 CONNECT_TIMEOUT = 20  # seconds per app, at the start of a session
@@ -89,11 +93,14 @@ class _Connection:
                 self._task.cancel()
 
 
-def _load(user_id: int | None, app_ids: list) -> list[tuple[App, str | None, str | None, bool]]:
-    """Per app: the app, the user's token, the admin key (or address), and whether the user is connected."""
+def _load(user_id: int | None, app_ids: list) -> list[tuple[App, str | None, str | None, bool, str | None]]:
+    """Per app: the app, the user's token, the admin key (or address), whether the user is
+    connected, and what has expired (by its date), for the agent: None if nothing."""
     ids = [i for i in app_ids if isinstance(i, int)]
     with Session() as db:
         apps = list(db.scalars(select(App).where(App.id.in_(ids)).order_by(App.name))) if ids else []
+        own = dict(db.execute(select(AppLogin.app_id, AppLogin.expires_on)
+                              .where(AppLogin.user_id == user_id, AppLogin.app_id.in_(ids))).all()) if ids and user_id else {}
     result = []
     for app in apps:
         try:
@@ -102,8 +109,20 @@ def _load(user_id: int | None, app_ids: list) -> list[tuple[App, str | None, str
             token = access_token(user_id, app)
         except ValueError:  # stored with another CONNECTOR_SECRET
             key = token = None
-        result.append((app, token, key, app.auth == "none" or token is not None))
+        result.append((app, token, key, app.auth == "none" or token is not None, _expired(app, own.get(app.id))))
     return result
+
+
+def _expired(app: App, own: date | None) -> str | None:
+    """What has passed its expiry date, and who replaces it where (said by the agent)."""
+    today = date.today()
+    if app.auth == "token" and own and own < today:
+        return (f"the user's own token for {app.name} expired on {own:%Y-%m-%d}: "
+                "they enter a new one in Settings, under Apps (Replace)")
+    if app.key_expires_on and app.key_expires_on < today:
+        return (f"the key of {app.name} expired on {app.key_expires_on:%Y-%m-%d}: "
+                "an admin replaces it in Manage, under App connectors (the user can't)")
+    return None
 
 
 def _cause(error: BaseException) -> str:
@@ -160,6 +179,7 @@ class AppTools:
         self.handlers: dict = {}
         self.notes: list[str] = []
         self.context: LLMContext | None = None  # set by the bot: confirmations count user turns
+        self._expired: dict[int, str] = {}  # app id -> what expired, for notes and errors
         self._connections: list[_Connection] = []
 
     async def open(self):
@@ -167,7 +187,8 @@ class AppTools:
             return
         loaded = await asyncio.to_thread(_load, self.user_id, self.app_ids)
         connections = []
-        for app, token, key, connected in loaded:
+        self._expired = {app.id: expired for app, *_, expired in loaded if expired}
+        for app, token, key, connected, expired in loaded:
             if not connected:
                 self.notes.append(f"{app.name} is not connected for this user: if they ask for it, "
                                   "tell them to connect it in Settings, under Apps.")
@@ -179,13 +200,23 @@ class AppTools:
         for connection, tools in zip(connections, results):
             if isinstance(tools, BaseException):
                 logger.warning(f"App {connection.app.name} not reachable: {tools}")
-                again = "" if connection.app.auth in ("none", "shared") else (
-                    " Their login may have expired: if it keeps failing, they can connect it again in Settings.")
-                self.notes.append(f"{connection.app.name} can't be reached right now.{again}")
+                if expired := self._expired.get(connection.app.id):
+                    again = f" Most likely because {expired}."
+                elif connection.app.auth in ("oauth", "token"):
+                    again = " Their login may have expired: if it keeps failing, they can connect it again in Settings."
+                else:
+                    again = ""
+                self.notes.append(f"{connection.app.name} can't be reached right now.{again} If they ask for it, say so.")
                 await connection.close()
                 continue
             self._connections.append(connection)
             self._add(connection.app, _mcp_tools(connection, tools), connection.token, None)
+
+    def _warn_expired(self, app: App):
+        """Tried anyway (the date may be wrong): if the app fails, the agent says why and who acts."""
+        if expired := self._expired.get(app.id):
+            self.notes.append(f"Note: {expired}. If {app.name} fails, tell the user exactly that, "
+                              "in one short sentence, instead of a vague error.")
 
     def _add(self, app: App, tools: list[Tool], token: str | None, key: str | None):
         prefix = _slug(app.name)
@@ -207,22 +238,25 @@ class AppTools:
             "before anything that changes something, say exactly what you will do and wait for a clear yes"
             if app.confirm else "it can also change things")
         self.notes.append(f"You can use {app.name} (tools starting with {prefix}_): {rights}.")
+        self._warn_expired(app)
 
     def _user_turns(self) -> int:
         messages = self.context.get_messages() if self.context else []
         return sum(1 for m in messages if isinstance(m, dict) and m.get("role") == "user")
 
     def _handler(self, app: App, tool: Tool, token: str | None, key: str | None, ask: bool):
-        proposed: dict[str, int] = {}  # arguments -> user turns when the agent proposed them
+        proposed: dict[str, int] = {}  # arguments -> user turns when the agent last proposed them
 
         async def handler(params: FunctionCallParams):
             arguments = dict(params.arguments or {})
             if ask:
-                # Runs only when the same call was proposed before the user's last words.
+                # Runs only when the same call was proposed just before the user's last words:
+                # one answer later. A proposal the user answered earlier (maybe with "no") is
+                # stale, so the agent has to ask again.
                 key_ = json.dumps(arguments, sort_keys=True, default=str)
                 turns = self._user_turns()
-                if key_ not in proposed or proposed[key_] >= turns:
-                    proposed.setdefault(key_, turns)
+                if proposed.get(key_) != turns - 1:
+                    proposed[key_] = turns
                     await params.result_callback({
                         "done": False,
                         "instruction": "Not done yet. Tell the user exactly what you are about to do and ask "
@@ -235,7 +269,9 @@ class AppTools:
                 result = await tool.run(token, key, arguments)
             except Exception as e:  # the agent hears what went wrong, the session goes on
                 message = str(e) if isinstance(e, ValueError) else type(e).__name__
-                await params.result_callback({"error": f"{app.name}: {message}"[:500]})
+                if expired := self._expired.get(app.id):
+                    message += f" (probably because {expired})"
+                await params.result_callback({"error": f"{app.name}: {message}"[:700]})
                 return
             text = result if isinstance(result, str) else json.dumps(result, ensure_ascii=False, default=str)
             await params.result_callback({"result": text[:MAX_RESULT]})

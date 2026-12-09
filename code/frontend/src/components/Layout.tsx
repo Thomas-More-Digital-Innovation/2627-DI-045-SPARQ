@@ -1,4 +1,4 @@
-import { Link, NavLink, Outlet, useNavigate } from "react-router";
+import { Link, NavLink, Outlet } from "react-router";
 
 import logo from "../assets/logo-dark.png";
 import { useT } from "../i18n";
@@ -24,14 +24,16 @@ const tabPill =
 
 /** Logs out (also ends a running conversation) and goes to the login page. */
 export function useSignOut() {
-  const navigate = useNavigate();
   return async () => {
     // A failing disconnect (e.g. no conversation) must not stop the logout itself.
     await client.disconnect().catch(() => {});
     try {
       await logout();
     } finally {
-      navigate("/login");
+      // A full page load, not a route change: what was said stays in memory (the Pipecat
+      // client only clears it when the next conversation starts), and whoever logs in next
+      // in this tab must not see it. Also clears every other in-memory state.
+      window.location.assign("/login");
     }
   };
 }

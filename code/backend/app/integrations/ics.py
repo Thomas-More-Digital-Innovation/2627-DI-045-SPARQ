@@ -2,7 +2,7 @@
 iCloud, ...). Read only: the agent looks up appointments."""
 
 import asyncio
-from datetime import date, datetime, timedelta
+from datetime import date, datetime, time, timedelta
 
 import icalendar
 import recurring_ical_events
@@ -10,6 +10,9 @@ import recurring_ical_events
 from app.integrations import Integration, Tool, fetch_public
 
 MAX_EVENTS, MAX_DAYS = 50, 366
+# Occurrences looked at, at most: a calendar may repeat something every second, which would be
+# millions in a year (minutes of CPU, gigabytes of memory for everyone on this server).
+MAX_SCAN = 5000
 
 
 def _day(value, default: date) -> date:
@@ -25,10 +28,21 @@ def _when(value) -> str:
     return value.isoformat() if isinstance(value, date) else ""
 
 
+def _start_day(event) -> date | None:
+    value = event.get("DTSTART").dt if event.get("DTSTART") else None
+    return value.date() if isinstance(value, datetime) else value
+
+
 def _events(data: bytes, start: date, end: date, query: str) -> list[dict]:
+    """In order of start time, one at a time (after(), not between(), which makes them all first):
+    stops at the end date, at MAX_EVENTS found, or at MAX_SCAN looked at."""
     calendar = icalendar.Calendar.from_ical(data)
     rows = []
-    for event in recurring_ical_events.of(calendar).between(start, end + timedelta(days=1)):
+    # From 00:00, not the bare date: then something still running at midnight (a night shift) counts too.
+    for scanned, event in enumerate(recurring_ical_events.of(calendar).after(datetime.combine(start, time.min))):
+        day = _start_day(event)
+        if scanned >= MAX_SCAN or len(rows) >= MAX_EVENTS or (day and day > end):
+            break
         row = {
             "title": str(event.get("SUMMARY", "")),
             "start": _when(event.get("DTSTART").dt if event.get("DTSTART") else None),
@@ -38,7 +52,7 @@ def _events(data: bytes, start: date, end: date, query: str) -> list[dict]:
         text = f"{row['title']} {row['location'] or ''} {event.get('DESCRIPTION', '')}".lower()
         if not query or query.lower() in text:
             rows.append(row)
-    return sorted(rows, key=lambda r: r["start"])[:MAX_EVENTS]
+    return rows
 
 
 async def list_events(link: str, _key, args: dict):

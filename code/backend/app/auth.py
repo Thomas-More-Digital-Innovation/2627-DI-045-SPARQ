@@ -5,6 +5,7 @@ app.guard protects every other route.
 """
 
 import hashlib
+import ipaddress
 import os
 import secrets
 import threading
@@ -13,7 +14,7 @@ from typing import Annotated
 
 from argon2 import PasswordHasher
 from argon2.exceptions import VerificationError
-from fastapi import APIRouter, Cookie, Depends, HTTPException, Response
+from fastapi import APIRouter, Cookie, Depends, HTTPException, Request, Response
 from pydantic import AfterValidator, BaseModel, Field, StringConstraints
 from sqlalchemy import delete, select
 from sqlalchemy.exc import IntegrityError
@@ -36,6 +37,23 @@ MIN_PASSWORD = 12
 
 def hash_password(password: str) -> str:
     return hasher.hash(password)
+
+
+def set_password(user_id: int, password: str, keep_session: str | None = None):
+    """A new password; every login session of this user ends, except keep_session (the cookie
+    of whoever changed their own password). Raises ValueError when it is too short."""
+    if len(password) < MIN_PASSWORD:
+        raise ValueError(f"Password must be at least {MIN_PASSWORD} characters")
+    with Session() as db:
+        user = db.get(User, user_id)
+        if user is None:
+            raise HTTPException(404, "User not found")
+        user.password_hash = hash_password(password)
+        ended = delete(LoginSession).where(LoginSession.user_id == user_id)
+        if keep_session:
+            ended = ended.where(LoginSession.token_hash != _token_hash(keep_session))
+        db.execute(ended)
+        db.commit()
 
 
 def now() -> datetime:
@@ -130,31 +148,61 @@ class LoginRequest(BaseModel):
     password: str = Field(max_length=1024)  # bounds the hashing work per request
 
 
-# Failed logins per email (in memory, per process): slows down password guessing.
-MAX_FAILURES, LOCKOUT, MAX_TRACKED = 5, timedelta(minutes=15), 10_000
-failures: dict[str, list[datetime]] = {}
+# Failed logins, in memory (per process): slows down password guessing, without letting anyone
+# lock someone else out. Counted per email *and* address: wrong passwords from elsewhere don't
+# block the real user. Per address over all emails too: one address can't try many accounts.
+MAX_FAILURES = 5  # per email from one address
+MAX_ADDRESS_FAILURES = 30  # per address, all emails together
+LOCKOUT, MAX_TRACKED = timedelta(minutes=15), 10_000
+failures: dict[tuple, list[datetime]] = {}  # ("email", email, address) or ("address", address)
 failures_lock = threading.Lock()  # login runs in a thread pool
 
 
-def _recent_failures(email: str) -> list[datetime]:
+def client_address(request: Request) -> str:
+    """The browser's address. Behind nginx (Docker) the direct peer is nginx: it passes the real
+    address in X-Real-IP. Only believed from a private address (nginx, or this machine), so
+    nobody on the internet can choose their own address to dodge the limit."""
+    peer = request.client.host if request.client else ""
+    forwarded = request.headers.get("x-real-ip", "").strip()
+    try:
+        if forwarded and ipaddress.ip_address(peer).is_private:
+            return str(ipaddress.ip_address(forwarded))
+    except ValueError:
+        pass
+    return peer
+
+
+def _recent(key: tuple) -> list[datetime]:
+    return [t for t in failures.get(key, []) if t > now() - LOCKOUT]
+
+
+def _blocked(email: str, address: str) -> bool:
     with failures_lock:
-        return [t for t in failures.get(email, []) if t > now() - LOCKOUT]
+        return (len(_recent(("email", email, address))) >= MAX_FAILURES
+                or len(_recent(("address", address))) >= MAX_ADDRESS_FAILURES)
 
 
-def _record_failure(email: str):
+def _record_failure(email: str, address: str):
     with failures_lock:
         if len(failures) >= MAX_TRACKED:
-            # Bound memory, but never forget an email that is locked: spraying made-up
-            # emails must not lift someone else's lockout.
-            for key in [k for k, v in failures.items() if len(v) < MAX_FAILURES]:
+            # Bound memory, but keep what is blocked: spraying made-up emails must not lift a block.
+            for key in [k for k in failures if len(_recent(k)) < MAX_FAILURES]:
                 del failures[key]
-        failures[email] = [t for t in failures.get(email, []) if t > now() - LOCKOUT] + [now()]
+        for key in (("email", email, address), ("address", address)):
+            failures[key] = _recent(key) + [now()]
+
+
+def _clear_failures(email: str, address: str):
+    """After a correct password: this email from this address starts afresh (the address count
+    stays, so a guesser who owns one account can't reset their limit by logging in to it)."""
+    with failures_lock:
+        failures.pop(("email", email, address), None)
 
 
 @router.post("/login")
-def login(body: LoginRequest, response: Response):
-    email = body.email.strip().lower()
-    if len(_recent_failures(email)) >= MAX_FAILURES:
+def login(body: LoginRequest, request: Request, response: Response):
+    email, address = body.email.strip().lower(), client_address(request)
+    if _blocked(email, address):
         raise HTTPException(429, "Too many attempts, try again in 15 minutes")
 
     with Session() as db:
@@ -164,10 +212,9 @@ def login(body: LoginRequest, response: Response):
         except VerificationError:
             user = None
         if user is None:
-            _record_failure(email)
+            _record_failure(email, address)
             raise HTTPException(401, "Wrong email or password")
-        with failures_lock:
-            failures.pop(email, None)
+        _clear_failures(email, address)
 
         token = secrets.token_urlsafe(32)
         expires = now() + timedelta(days=SESSION_DAYS)
@@ -205,3 +252,27 @@ def me(user: User = Depends(current_user)):
 def update_me(changes: Profile, user: User = Depends(current_user)):
     """Users change their own name and language (not email, password or admin)."""
     return update_user(user.id, changes)
+
+
+class PasswordChange(BaseModel):
+    current_password: str = Field(max_length=1024)
+    new_password: str = Field(max_length=1024)  # bounds the hashing work per request
+
+
+@router.post("/password", status_code=204)
+def change_password(body: PasswordChange, request: Request, user: User = Depends(current_user),
+                    sparq_session: str | None = Cookie(None)):
+    """Your own password, with the current one (a session left open on another computer must not
+    be enough). Your other sessions end; this one stays. Wrong guesses count like logins."""
+    address = client_address(request)
+    if _blocked(user.email, address):
+        raise HTTPException(429, "Too many attempts, try again in 15 minutes")
+    try:
+        hasher.verify(user.password_hash, body.current_password)
+    except VerificationError:
+        _record_failure(user.email, address)
+        raise HTTPException(403, "The current password is wrong") from None
+    try:
+        set_password(user.id, body.new_password, keep_session=sparq_session)
+    except ValueError as e:
+        raise HTTPException(422, str(e)) from None

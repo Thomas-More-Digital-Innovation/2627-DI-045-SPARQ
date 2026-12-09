@@ -1,12 +1,12 @@
 import { useState, type SubmitEvent } from "react";
 import { useLoaderData, useRevalidator } from "react-router";
 
-import { TrashIcon } from "../../components/icons";
+import { LockIcon, TrashIcon } from "../../components/icons";
 import { LanguageSelect } from "../../components/LanguageSelect";
 import { SearchInput } from "../../components/SearchInput";
 import { card, dangerButton, ghostButton, iconButton, input, primaryButton } from "../../components/ui";
 import { useT, type Language } from "../../i18n";
-import { ApiError, changeUser, createUser, deleteUser, type ManagedUser, type NewUser } from "../../lib/api";
+import { ApiError, changeUser, createUser, deleteUser, resetPassword, type ManagedUser, type NewUser } from "../../lib/api";
 import { matches } from "../../lib/search";
 import { useAuth } from "../../stores/auth";
 
@@ -53,6 +53,8 @@ function UserRow({ user }: { user: ManagedUser }) {
   const me = useAuth((s) => s.user?.email) === user.email;
   const { revalidate } = useRevalidator();
   const [confirming, setConfirming] = useState(false);
+  const [resetting, setResetting] = useState(false);
+  const [resetDone, setResetDone] = useState(false);
   const [error, setError] = useState(false);
 
   async function act(action: () => Promise<unknown>) {
@@ -100,14 +102,58 @@ function UserRow({ user }: { user: ManagedUser }) {
             <span className="relative h-6 w-10 rounded-full bg-line transition peer-checked:bg-teal peer-focus-visible:ring-2 peer-focus-visible:ring-lavender after:absolute after:top-0.5 after:left-0.5 after:size-5 after:rounded-full after:bg-white after:shadow-sm after:transition peer-checked:after:translate-x-4" />
             {t.admin}
           </label>
-          <button className={`${iconButton} ml-auto text-muted hover:text-flame sm:ml-0`} disabled={me}
+          {/* Your own password: in Settings, with the current one. */}
+          {!me && (
+            <button className={`${iconButton} ml-auto text-muted hover:text-ink sm:ml-0`}
+              onClick={() => { setResetting(true); setResetDone(false); }}
+              aria-label={`${t.resetPassword}: ${user.first_name} ${user.last_name}`} title={t.resetPassword}>
+              <LockIcon />
+            </button>
+          )}
+          <button className={`${iconButton} text-muted hover:text-flame ${me ? "ml-auto sm:ml-0" : ""}`} disabled={me}
             onClick={() => setConfirming(true)} aria-label={`${t.delete}: ${user.first_name} ${user.last_name}`} title={t.delete}>
             <TrashIcon />
           </button>
         </div>
       )}
+      {resetting && <ResetPassword user={user} onDone={(done) => { setResetting(false); setResetDone(done); }} />}
+      {resetDone && (
+        <p role="status" className="w-full text-sm text-teal">✓ {t.passwordReset.replace("{name}", user.first_name)}</p>
+      )}
       {error && <p role="alert" className="w-full text-sm text-flame">{t.failed}</p>}
     </li>
+  );
+}
+
+/** A new password for someone who forgot theirs: tell it to them yourself; they can change it in Settings. */
+function ResetPassword({ user, onDone }: { user: ManagedUser; onDone: (done: boolean) => void }) {
+  const t = useT().manage;
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  async function submit(e: SubmitEvent<HTMLFormElement>) {
+    e.preventDefault();
+    setBusy(true);
+    setError(null);
+    try {
+      await resetPassword(user.id, String(new FormData(e.currentTarget).get("password")));
+      onDone(true);
+    } catch (err) {
+      setError(err instanceof ApiError && err.status === 422 ? t.invalidPassword : t.failed);
+      setBusy(false);
+    }
+  }
+
+  return (
+    <form onSubmit={submit} className="flex w-full flex-wrap items-center gap-2">
+      <input className={`${input} min-w-0 flex-1`} name="password" type="password" autoComplete="new-password"
+        minLength={12} maxLength={1024} required placeholder={t.newPassword}
+        aria-label={`${t.newPassword}: ${user.first_name} ${user.last_name}`} />
+      <button className={primaryButton} disabled={busy}>{t.setPassword}</button>
+      <button type="button" className={ghostButton} onClick={() => onDone(false)}>{t.cancel}</button>
+      <p className="w-full text-sm text-muted">{t.resetHint}</p>
+      {error && <p role="alert" className="w-full text-sm text-flame">{error}</p>}
+    </form>
   );
 }
 

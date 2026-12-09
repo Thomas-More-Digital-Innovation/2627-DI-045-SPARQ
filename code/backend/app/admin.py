@@ -5,7 +5,7 @@ from pydantic import BaseModel, Field
 from sqlalchemy import delete, select
 from starlette.concurrency import run_in_threadpool
 
-from app.auth import LanguageCode, Name, Profile, create_user, current_user, update_user
+from app.auth import LanguageCode, Name, Profile, create_user, current_user, set_password, update_user
 from app.config import DEFAULT_LANGUAGE
 from app.db import Session, User
 
@@ -60,6 +60,22 @@ def change_user(user_id: int, changes: Changes, admin: User = Depends(require_ad
     if user_id == admin.id and changes.is_admin is False:
         raise HTTPException(409, "You cannot remove your own admin rights")
     return {"id": user_id, **update_user(user_id, changes)}
+
+
+class NewPassword(BaseModel):
+    password: str = Field(max_length=1024)
+
+
+@router.put("/users/{user_id}/password", status_code=204)
+async def reset_password(user_id: int, body: NewPassword, admin: User = Depends(require_admin)):
+    """An admin sets someone's password (forgotten): every session of theirs ends.
+    Your own: in Settings, with your current password."""
+    if user_id == admin.id:
+        raise HTTPException(409, "Change your own password in Settings")
+    try:
+        await run_in_threadpool(set_password, user_id, body.password)  # hashing takes a moment
+    except ValueError as e:
+        raise HTTPException(422, str(e)) from None
 
 
 @router.delete("/users/{user_id}", status_code=204)

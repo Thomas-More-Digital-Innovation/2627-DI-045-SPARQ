@@ -65,6 +65,11 @@ export async function updateMe(changes: Profile): Promise<User> {
   return user;
 }
 
+/** Your own password, with the current one. Your other sessions end; this one stays.
+ * Throws ApiError: 403 wrong current password, 422 new one too short, 429 too many attempts. */
+export const changePassword = (currentPassword: string, newPassword: string) =>
+  send<void>("POST", "/auth/password", { current_password: currentPassword, new_password: newPassword });
+
 // --- Admin -----------------------------------------------------------------------
 
 export type ManagedUser = User & { id: number };
@@ -74,6 +79,9 @@ export const listUsers = () => send<ManagedUser[]>("GET", "/admin/users");
 export const createUser = (user: NewUser) => send<ManagedUser>("POST", "/admin/users", user);
 
 export const deleteUser = (id: number) => send<void>("DELETE", `/admin/users/${id}`);
+/** Admins: someone else's password (forgotten). Every session of theirs ends. */
+export const resetPassword = (id: number, password: string) =>
+  send<void>("PUT", `/admin/users/${id}/password`, { password });
 
 export async function changeUser(id: number, changes: Profile & { is_admin?: boolean }): Promise<ManagedUser> {
   const changed = await send<ManagedUser>("PATCH", `/admin/users/${id}`, changes);

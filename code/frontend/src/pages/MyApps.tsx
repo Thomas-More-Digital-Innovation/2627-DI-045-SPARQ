@@ -127,11 +127,14 @@ function Row({ app, onChange }: { app: MyApp; onChange: () => void }) {
           {/* A secret link (ICS) or token: hidden like a password. */}
           <input className={`${input} min-w-0 flex-1`} name="token" type="password" autoComplete="off"
             placeholder={app.placeholder ?? t.tokenPlaceholder} maxLength={4096} required aria-label={t.enterToken} />
-          <label className="flex w-full flex-wrap items-center gap-x-3 gap-y-1 text-sm">
-            <span className="font-medium">{expiry.label}</span>
-            <input className={`${input} w-auto`} name="expires_on" type="date" />
-            <span className="text-muted">{expiry.tokenHint}</span>
-          </label>
+          {/* Tokens can expire; a calendar's secret link does not. */}
+          {!app.token_is_url && (
+            <label className="flex w-full flex-wrap items-center gap-x-3 gap-y-1 text-sm">
+              <span className="font-medium">{expiry.label}</span>
+              <input className={`${input} w-auto`} name="expires_on" type="date" />
+              <span className="text-muted">{expiry.tokenHint}</span>
+            </label>
+          )}
           <button className={primaryButton} disabled={busy}>{t.save}</button>
           <button type="button" className={ghostButton} onClick={() => setEntering(false)}>{t.cancel}</button>
         </form>

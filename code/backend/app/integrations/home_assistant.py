@@ -11,6 +11,7 @@ from app.integrations import Integration, Tool
 NAME = re.compile(r"^[a-z0-9_]+$")  # domains and services: nothing else ends up in a path
 ENTITY = re.compile(r"^[a-z0-9_]+\.[a-z0-9_]+$")
 MAX_ENTITIES = 100
+TARGETS = {"entity_id", "device_id", "area_id", "floor_id", "label_id", "target"}
 # What agents may control. Not: locks and alarms (security of the house), scripts, automations
 # and shell commands (could do anything), or Home Assistant itself (restart, ...).
 DOMAINS = {"light", "switch", "fan", "climate", "cover", "media_player", "scene", "vacuum", "humidifier",
@@ -67,7 +68,10 @@ async def call_service(token, url, args):
     if not entity_id.startswith(domain + "."):
         raise ValueError(f"Use a {domain} service for {entity_id}")
     data = args.get("data") if isinstance(args.get("data"), dict) else {}
-    body = {**data, "entity_id": entity_id}  # only this one device
+    # Only this one device: Home Assistant also takes other targets (an area, a device, a label,
+    # a floor) in the same body, which would reach more than the user agreed to.
+    data = {k: v for k, v in data.items() if k not in TARGETS}
+    body = {**data, "entity_id": entity_id}
     changed = await _call("POST", f"/services/{domain}/{service}", token, url, body)
     return {"done": f"{domain}.{service}", "changed": [_short(s) for s in changed][:20]}
 

@@ -51,9 +51,12 @@ export function Talk() {
     } catch {
       // The session may have expired since this page loaded.
       if (!(await fetchMe())) return navigate("/login");
-      // No LLM, STT or TTS set up: say so, instead of "try again".
-      const kinds = new Set((await listConnectorNames().catch(() => [])).map((c) => c.kind));
-      setError(CONNECTOR_KINDS.every((k) => kinds.has(k)) ? t.talk.noConnect : t.talk.noAi);
+      // No LLM, STT or TTS set up, or (admins see it) an expired API key: say so, instead of "try again".
+      const [names, expiring] = await Promise.all([listConnectorNames().catch(() => []), listExpiring().catch(() => [])]);
+      const kinds = new Set(names.map((c) => c.kind));
+      const expired = expiring.find((i) => i.where === "connector" && daysLeft(i.expires_on) < 0);
+      setError(!CONNECTOR_KINDS.every((k) => kinds.has(k)) ? t.talk.noAi
+        : expired ? t.talk.keyExpired.replace("{name}", expired.name) : t.talk.noConnect);
     }
   }
 

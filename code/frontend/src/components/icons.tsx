@@ -22,6 +22,7 @@ export const MicIcon = (p: P) => <Icon {...p} d="M12 3a3 3 0 0 0-3 3v6a3 3 0 0 0
 export const ChatIcon = (p: P) => <Icon {...p} d="M5 5h14a1 1 0 0 1 1 1v10a1 1 0 0 1-1 1h-8l-5 4v-4H5a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1zM8 10h8M8 13h5" />;
 export const BotIcon = (p: P) => <Icon {...p} d="M7 8h10a3 3 0 0 1 3 3v5a3 3 0 0 1-3 3H7a3 3 0 0 1-3-3v-5a3 3 0 0 1 3-3zM12 8V4M9.5 13v1M14.5 13v1" />;
 export const SlidersIcon = (p: P) => <Icon {...p} d="M4 7h10M18 7h2M4 17h4M12 17h8M16 5v4M10 15v4" />;
+export const LockIcon = (p: P) => <Icon {...p} d="M7 11V8a5 5 0 0 1 10 0v3M6 11h12a1 1 0 0 1 1 1v8a1 1 0 0 1-1 1H6a1 1 0 0 1-1-1v-8a1 1 0 0 1 1-1zM12 15v2" />;
 export const UserIcon = (p: P) => <Icon {...p} d="M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM5 20a7 7 0 0 1 14 0" />;
 export const UsersIcon = (p: P) => <Icon {...p} d="M9 11a3.5 3.5 0 1 0 0-7 3.5 3.5 0 0 0 0 7zM3 20a6 6 0 0 1 12 0M16 4.5a3.5 3.5 0 0 1 0 6.5M18 14a6 6 0 0 1 3 5" />;
 export const SparkleIcon = (p: P) => <Icon {...p} d="m12 3 1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8L12 3zM19 16l.7 1.8 1.8.7-1.8.7L19 21l-.7-1.8-1.8-.7 1.8-.7L19 16z" />;

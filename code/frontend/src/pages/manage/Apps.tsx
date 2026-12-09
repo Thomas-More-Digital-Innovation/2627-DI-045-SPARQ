@@ -217,8 +217,10 @@ function AppForm({ app, kind, look, kinds, onDone }: {
   // Secrets are never sent to a new address: they are entered again (the backend clears them).
   const sharedKept = !!app?.has_shared_token && app.auth === "shared" && !urlChanged;
   const authKinds = info ? (["token", "shared"] as const) : (["oauth", "token", "shared", "none"] as const);
-  // A secret of the admin's that can expire: the API key, the shared token, or the OAuth client secret.
-  const hasSecret = !!info?.admin_key || auth === "shared" || (!info && auth === "oauth");
+  // A secret of the admin's that can expire: the API key or the shared token (main fields), or the
+  // OAuth client secret of an MCP server (its date sits next to it, under the advanced settings).
+  const keyExpiry = !!info?.admin_key || auth === "shared";
+  const secretExpiry = !info && auth === "oauth";
 
   async function save(e: SubmitEvent<HTMLFormElement>) {
     e.preventDefault();
@@ -230,7 +232,7 @@ function AppForm({ app, kind, look, kinds, onDone }: {
       confirm: access === "write" ? form.get("confirm") === "on" : true,
       auth,
       shared_token: auth === "shared" ? field("shared_token") : undefined,
-      key_expires_on: hasSecret ? field("key_expires_on") || null : null,
+      key_expires_on: keyExpiry || secretExpiry ? field("key_expires_on") || null : null,
       url: hasUrl ? url.trim() : undefined,
       ...(info
         ? { admin_key: info.admin_key ? field("admin_key") : undefined }
@@ -297,7 +299,7 @@ function AppForm({ app, kind, look, kinds, onDone }: {
             <option value="write">{t.readWrite}</option>
           </select>
         </Field>
-        {hasSecret && <ExpiryField name="key_expires_on" initial={app?.key_expires_on} hint={t.expiryHint} />}
+        {keyExpiry && <ExpiryField name="key_expires_on" initial={app?.key_expires_on} hint={t.expiryHint} />}
       </div>
       {canWrite && access === "write" && (
         <label className="flex cursor-pointer items-start gap-2 text-sm">
@@ -320,6 +322,7 @@ function AppForm({ app, kind, look, kinds, onDone }: {
             <Field label={t.clientSecret} hint={app?.has_client_secret && !urlChanged ? t.secretKept : undefined}>
               <input className={input} name="client_secret" type="password" maxLength={4096} autoComplete="off" />
             </Field>
+            <ExpiryField name="key_expires_on" initial={app?.key_expires_on} hint={t.secretExpiryHint} />
           </div>
         </details>
       )}
