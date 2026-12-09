@@ -42,11 +42,11 @@ export function Password() {
         <div className="grid gap-4 sm:grid-cols-2">
           <Field label={t.new} hint={t.newHint}>
             <input className={input} name="new_password" type="password" autoComplete="new-password"
-              minLength={12} maxLength={1024} required />
+              minLength={8} maxLength={1024} required />
           </Field>
           <Field label={t.repeat}>
             <input className={input} name="repeat" type="password" autoComplete="new-password"
-              minLength={12} maxLength={1024} required />
+              minLength={8} maxLength={1024} required />
           </Field>
         </div>
         <div className="flex flex-wrap items-center gap-4">

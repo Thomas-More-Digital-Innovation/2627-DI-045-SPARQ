@@ -147,7 +147,7 @@ function ResetPassword({ user, onDone }: { user: ManagedUser; onDone: (done: boo
   return (
     <form onSubmit={submit} className="flex w-full flex-wrap items-center gap-2">
       <input className={`${input} min-w-0 flex-1`} name="password" type="password" autoComplete="new-password"
-        minLength={12} maxLength={1024} required placeholder={t.newPassword}
+        minLength={8} maxLength={1024} required placeholder={t.newPassword}
         aria-label={`${t.newPassword}: ${user.first_name} ${user.last_name}`} />
       <button className={primaryButton} disabled={busy}>{t.setPassword}</button>
       <button type="button" className={ghostButton} onClick={() => onDone(false)}>{t.cancel}</button>
@@ -199,7 +199,7 @@ function NewUserForm({ onDone }: { onDone: () => void }) {
         <input className={input} name="email" type="email" placeholder={t.email} aria-label={t.email}
           maxLength={254} required autoComplete="off" />
         <input className={input} name="password" type="password" placeholder={t.password} aria-label={t.password}
-          minLength={12} maxLength={1024} required autoComplete="new-password" />
+          minLength={8} maxLength={1024} required autoComplete="new-password" />
       </div>
 
       <div className="flex flex-wrap items-center gap-x-6 gap-y-3">

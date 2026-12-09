@@ -32,7 +32,7 @@ hasher = PasswordHasher()
 DUMMY_HASH = hasher.hash(secrets.token_hex(16))
 
 
-MIN_PASSWORD = 12
+MIN_PASSWORD = 8
 
 
 def hash_password(password: str) -> str:
