@@ -178,6 +178,7 @@ export interface Connector extends ConnectorName {
   provider: string;
   url: string | null;
   has_key: boolean; // the key itself never comes back
+  key_expires_on: string | null; // YYYY-MM-DD: when the key stops working, if known
 }
 /** api_key: empty or left out keeps the current key. url: "" clears it. */
 export interface ConnectorChanges {
@@ -186,6 +187,7 @@ export interface ConnectorChanges {
   models?: string[]; // allowed for agents; the first is the default
   voices?: string[]; // TTS: allowed for agents
   api_key?: string;
+  key_expires_on?: string | null; // YYYY-MM-DD; null clears
   is_default?: boolean;
 }
 
@@ -223,6 +225,7 @@ export interface MyApp {
   confirm: boolean;
   connected: boolean;
   used: boolean; // an agent this user can talk to uses it
+  expires_on: string | null; // own token: when it stops working (YYYY-MM-DD), if you said so
   token_url: string | null; // where to create your token (e.g. Trello)
   // How its kind shows (integrations; MCP: kind_name null, the frontend's own texts).
   kind_name: string | null;
@@ -235,7 +238,8 @@ export interface MyApp {
 export const listMyApps = () => send<MyApp[]>("GET", "/api/apps");
 /** OAuth: returns where the browser goes to log in; it comes back on /settings?app=… */
 export const connectApp = (id: number) => send<{ url: string }>("POST", `/api/apps/${id}/connect`, {});
-export const setAppToken = (id: number, token: string) => send<void>("PUT", `/api/apps/${id}/token`, { token });
+export const setAppToken = (id: number, token: string, expiresOn: string | null = null) =>
+  send<void>("PUT", `/api/apps/${id}/token`, { token, expires_on: expiresOn });
 export const disconnectApp = (id: number) => send<void>("DELETE", `/api/apps/${id}/login`);
 
 /** Admins: an MCP server by URL, and what agents may do with it. */
@@ -251,6 +255,7 @@ export interface ManagedApp {
   has_client_secret: boolean;
   has_admin_key: boolean;
   has_shared_token: boolean;
+  key_expires_on: string | null; // YYYY-MM-DD: when its key, shared token or client secret stops working
 }
 export interface AppChanges {
   kind?: AppKind; // only when creating
@@ -263,6 +268,7 @@ export interface AppChanges {
   confirm?: boolean;
   client_id?: string; // "" clears
   client_secret?: string; // empty keeps
+  key_expires_on?: string | null; // YYYY-MM-DD; null clears
 }
 /** A ready-made integration, as it describes itself (texts in the admin's language). */
 export interface AppKindInfo {
@@ -284,3 +290,16 @@ export const listApps = () => send<ManagedApp[]>("GET", "/admin/apps");
 export const createApp = (app: AppChanges) => send<ManagedApp>("POST", "/admin/apps", app);
 export const changeApp = (id: number, changes: AppChanges) => send<ManagedApp>("PATCH", `/admin/apps/${id}`, changes);
 export const deleteApp = (id: number) => send<void>("DELETE", `/admin/apps/${id}`);
+
+// --- Expiring keys and tokens ----------------------------------------------------------
+
+/** A key or token that expires within a week, or has expired (for home).
+ * connector: an AI connector, app: an app connector (both admins only), login: your own token. */
+export interface Expiring {
+  where: "connector" | "app" | "login";
+  id: number;
+  name: string;
+  kind: string | null;
+  expires_on: string; // YYYY-MM-DD
+}
+export const listExpiring = () => send<Expiring[]>("GET", "/api/expiring");

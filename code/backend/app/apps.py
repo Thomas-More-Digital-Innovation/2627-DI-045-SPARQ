@@ -17,6 +17,7 @@ import re
 import secrets
 import threading
 import time
+from datetime import date
 from typing import Annotated, Literal
 from urllib.parse import urlencode, urlsplit
 
@@ -41,8 +42,10 @@ TIMEOUT = 15  # seconds, for every OAuth request
 # --- Logins -------------------------------------------------------------------------
 
 
-def _store_login(db, user_id: int, app_id: int, data: dict):
-    db.merge(AppLogin(user_id=user_id, app_id=app_id, secret=encrypt(json.dumps(data))))
+def _store_login(db, user_id: int, app_id: int, data: dict, expires_on: date | None = None):
+    """expires_on: a token the user entered, when they know it stops working (app.expiry).
+    OAuth logins renew themselves: they have none."""
+    db.merge(AppLogin(user_id=user_id, app_id=app_id, secret=encrypt(json.dumps(data)), expires_on=expires_on))
 
 
 def _token_data(response: httpx.Response, old: dict | None = None) -> dict:
@@ -218,11 +221,12 @@ def my_apps(user: User = Depends(current_user)):
     from app.agents import visible
 
     with Session() as db:
-        mine = set(db.scalars(select(AppLogin.app_id).where(AppLogin.user_id == user.id)))
+        mine = dict(db.execute(select(AppLogin.app_id, AppLogin.expires_on).where(AppLogin.user_id == user.id)).all())
         used = {i for ids in db.scalars(select(Agent.apps).where(visible(user))) for i in ids or []}
         return [
             {"id": a.id, "kind": a.kind, "name": a.name, "auth": a.auth, "access": a.access, "confirm": a.confirm,
              "connected": a.auth in ("none", "shared") or a.id in mine, "used": a.id in used,
+             "expires_on": mine.get(a.id) if a.auth == "token" else None,
              "token_url": _token_url(a), **_look(a.kind, user.language)}
             for a in db.scalars(select(App).order_by(App.name))
         ]
@@ -297,6 +301,7 @@ def callback(state: str = "", code: str = "", user: User = Depends(current_user)
 
 class Token(BaseModel):
     token: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=4096)]
+    expires_on: date | None = None  # when the token stops working, if the user knows
 
 
 @router.put("/api/apps/{app_id}/token", status_code=204)
@@ -312,7 +317,7 @@ def set_token(app_id: int, body: Token, user: User = Depends(current_user)):
                 token = checked_url(token)
             except ValueError as e:
                 raise HTTPException(422, str(e)) from None
-        _store_login(db, user.id, app_id, {"access_token": token})
+        _store_login(db, user.id, app_id, {"access_token": token}, body.expires_on)
         db.commit()
 
 
@@ -340,6 +345,8 @@ class AppChanges(BaseModel):
     confirm: bool | None = None  # write: ask the user before changing anything
     client_id: Annotated[str, StringConstraints(strip_whitespace=True, max_length=500)] | None = None  # "" clears
     client_secret: str | None = Field(None, max_length=4096)  # empty: keep
+    # When the admin's key, shared token or client secret stops working; null clears, left out: keep.
+    key_expires_on: date | None = None
 
 
 class NewApp(AppChanges):
@@ -350,7 +357,8 @@ class NewApp(AppChanges):
 def _admin_row(a: App) -> dict:
     return {"id": a.id, "kind": a.kind, "name": a.name, "url": a.url, "auth": a.auth, "access": a.access,
             "confirm": a.confirm, "client_id": a.client_id, "has_client_secret": a.client_secret is not None,
-            "has_admin_key": a.admin_key is not None, "has_shared_token": a.shared_token is not None}
+            "has_admin_key": a.admin_key is not None, "has_shared_token": a.shared_token is not None,
+            "key_expires_on": a.key_expires_on}
 
 
 def _apply(db, app: App, changes: AppChanges):
@@ -373,6 +381,8 @@ def _apply(db, app: App, changes: AppChanges):
         app.client_secret = None if not changes.client_id else app.client_secret
     if changes.client_secret and changes.client_secret.strip():
         app.client_secret = encrypt(changes.client_secret.strip())
+    if "key_expires_on" in changes.model_fields_set:
+        app.key_expires_on = changes.key_expires_on
     if changes.admin_key and changes.admin_key.strip():
         if app.id is not None:  # users' tokens were made with the old key
             db.execute(delete(AppLogin).where(AppLogin.app_id == app.id))
@@ -405,6 +415,8 @@ def _apply(db, app: App, changes: AppChanges):
         app.shared_token = None
     elif app.shared_token is None:
         raise HTTPException(422, "A shared login needs its token")
+    if not (app.admin_key or app.shared_token or app.client_secret):
+        app.key_expires_on = None  # no secret of the admin's, nothing to expire
 
 
 @admin.get("/kinds")

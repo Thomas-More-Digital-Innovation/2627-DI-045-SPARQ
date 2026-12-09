@@ -6,6 +6,7 @@ admin screen only learns whether a key is set. Everyone logged in sees the conne
 names (to choose one for an agent); only admins see and change the rest.
 """
 
+from datetime import date
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, HTTPException
@@ -101,6 +102,7 @@ def _admin_row(c: Connector) -> dict:
         "id": c.id, "kind": c.kind, "provider": c.provider, "name": c.name, "url": c.url,
         "models": c.models or [], "voices": c.voices or [], "is_default": c.is_default,
         "has_key": c.secret is not None,  # never the key itself
+        "key_expires_on": c.key_expires_on,
     }
 
 
@@ -113,6 +115,7 @@ class ConnectorChanges(BaseModel):
     models: list[Short] | None = Field(None, max_length=50)  # allowed for agents; the first is the default
     voices: list[Short] | None = Field(None, max_length=100)  # TTS: allowed for agents
     api_key: str | None = Field(None, max_length=4096)  # empty or left out: keep the current key
+    key_expires_on: date | None = None  # when the key stops working; null clears, left out: keep
     is_default: bool | None = None
 
 
@@ -142,6 +145,8 @@ def _apply(db, connector: Connector, changes: ConnectorChanges):
         connector.voices = list(dict.fromkeys(v for v in changes.voices if v)) or None
     if api_key:
         connector.secret = encrypt(api_key)
+    if "key_expires_on" in changes.model_fields_set:
+        connector.key_expires_on = changes.key_expires_on
 
     # The URL is the admin's choice (local servers included): admins are trusted with it.
     if not p.url:
@@ -154,6 +159,8 @@ def _apply(db, connector: Connector, changes: ConnectorChanges):
         connector.models = None
     if p.key and connector.secret is None:
         raise HTTPException(422, "This provider needs an API key")
+    if not p.key:
+        connector.key_expires_on = None  # no key, nothing to expire
     if connector.kind == "tts" and p.voices is None and not connector.voices:
         raise HTTPException(422, "Set at least one voice")
 

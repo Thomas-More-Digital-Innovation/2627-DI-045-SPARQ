@@ -3,6 +3,7 @@ import { useSearchParams } from "react-router";
 
 import { badge, badgeWarn, card, ghostButton, input, primaryButton, secondaryButton } from "../components/ui";
 import { AppIcon } from "../components/AppIcon";
+import { ExpiryBadge } from "../components/Expiry";
 import { useT } from "../i18n";
 import { ApiError, connectApp, disconnectApp, listMyApps, setAppToken, type MyApp } from "../lib/api";
 
@@ -46,6 +47,7 @@ export function MyApps() {
 
 function Row({ app, onChange }: { app: MyApp; onChange: () => void }) {
   const t = useT().myApps;
+  const expiry = useT().expiry;
   const [entering, setEntering] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -77,8 +79,9 @@ function Row({ app, onChange }: { app: MyApp; onChange: () => void }) {
 
   function saveToken(e: SubmitEvent<HTMLFormElement>) {
     e.preventDefault();
-    const token = String(new FormData(e.currentTarget).get("token"));
-    act(() => setAppToken(app.id, token));
+    const form = new FormData(e.currentTarget);
+    const token = String(form.get("token"));
+    act(() => setAppToken(app.id, token, String(form.get("expires_on") ?? "") || null));
   }
 
   const rights = app.access === "read" ? t.readOnly : app.confirm ? t.writeConfirm : t.writeDirect;
@@ -90,12 +93,19 @@ function Row({ app, onChange }: { app: MyApp; onChange: () => void }) {
         <p className="flex flex-wrap items-center gap-2 font-medium">
           {app.name}
           <span className={app.connected ? badge : badgeWarn}>{app.connected ? t.connected : t.notConnected}</span>
+          {app.connected && <ExpiryBadge date={app.expires_on} />}
         </p>
         <p className="text-sm text-muted">{rights}</p>
       </div>
       {!entering && (
-        <div className="pl-[3.25rem] sm:pl-0">{app.connected ? (
-          <button className={ghostButton} disabled={busy} onClick={() => act(() => disconnectApp(app.id))}>{t.disconnect}</button>
+        <div className="flex gap-1 pl-[3.25rem] sm:pl-0">{app.connected ? (
+          <>
+            {/* A new token (e.g. before the old one expires) without disconnecting first. */}
+            {app.auth === "token" && (
+              <button className={ghostButton} onClick={() => setEntering(true)}>{t.replace}</button>
+            )}
+            <button className={ghostButton} disabled={busy} onClick={() => act(() => disconnectApp(app.id))}>{t.disconnect}</button>
+          </>
         ) : app.auth === "oauth" ? (
           <button className={secondaryButton} disabled={busy} onClick={login}>{t.connect}</button>
         ) : (
@@ -117,6 +127,11 @@ function Row({ app, onChange }: { app: MyApp; onChange: () => void }) {
           {/* A secret link (ICS) or token: hidden like a password. */}
           <input className={`${input} min-w-0 flex-1`} name="token" type="password" autoComplete="off"
             placeholder={app.placeholder ?? t.tokenPlaceholder} maxLength={4096} required aria-label={t.enterToken} />
+          <label className="flex w-full flex-wrap items-center gap-x-3 gap-y-1 text-sm">
+            <span className="font-medium">{expiry.label}</span>
+            <input className={`${input} w-auto`} name="expires_on" type="date" />
+            <span className="text-muted">{expiry.tokenHint}</span>
+          </label>
           <button className={primaryButton} disabled={busy}>{t.save}</button>
           <button type="button" className={ghostButton} onClick={() => setEntering(false)}>{t.cancel}</button>
         </form>

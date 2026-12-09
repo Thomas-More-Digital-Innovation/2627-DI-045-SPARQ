@@ -12,10 +12,11 @@ import { Link, useLoaderData, useNavigate } from "react-router";
 
 import { AgentAvatar } from "../components/AgentAvatar";
 import { AgentPicker } from "../components/AgentPicker";
+import { daysLeft, useExpiryText } from "../components/Expiry";
 import { SparqMark } from "../components/SparqMark";
 import { iconButton, primaryButton } from "../components/ui";
 import { useT } from "../i18n";
-import { CONNECTOR_KINDS, fetchMe, listConnectorNames, type Agent } from "../lib/api";
+import { CONNECTOR_KINDS, fetchMe, listConnectorNames, listExpiring, type Agent, type Expiring } from "../lib/api";
 import { client, connect } from "../lib/pipecat";
 import { useAgentChoice } from "../stores/agent";
 import { useAuth } from "../stores/auth";
@@ -59,6 +60,7 @@ export function Talk() {
   return (
     <>
       <div className="mx-auto w-full max-w-2xl flex-1 px-5 pb-40">
+        {visible.length === 0 && <ExpiryNotice />}
         {!agent ? (
           <NoAgents />
         ) : visible.length === 0 ? (
@@ -80,6 +82,44 @@ export function Talk() {
         />
       )}
     </>
+  );
+}
+
+/** Keys and tokens that expire within a week (or have expired): where to replace them.
+ * Admins also see the AI and app connectors; everyone their own app tokens. */
+function ExpiryNotice() {
+  const t = useT().expiry;
+  const text = useExpiryText();
+  const [items, setItems] = useState<Expiring[]>([]);
+  useEffect(() => {
+    listExpiring().then(setItems, () => setItems([])); // only a notice: a failure shows nothing
+  }, []);
+  if (items.length === 0) return null;
+
+  const expired = items.some((i) => daysLeft(i.expires_on) < 0);
+  const to = { connector: "/manage/connectors", app: "/manage/apps", login: "/settings" } as const;
+  return (
+    <section role="status" className={`mt-6 rounded-2xl px-5 py-4 ring-1 ring-inset ${
+      expired ? "bg-flame/10 ring-flame/30" : "bg-ember-soft ring-ember/30"}`}>
+      <h2 className={`text-sm font-semibold ${expired ? "text-flame" : "text-ember-deep"}`}>{t.noticeTitle}</h2>
+      <p className="mt-0.5 text-sm text-muted">{t.noticeBody}</p>
+      <ul className="mt-3 flex flex-col gap-2">
+        {items.map((item) => (
+          <li key={`${item.where}-${item.id}`} className="flex flex-wrap items-center gap-x-3 gap-y-1 text-sm">
+            <span className="min-w-0 flex-1">
+              <span className="font-medium">{item.name}</span>
+              <span className="text-muted"> · {t.where[item.where]} · </span>
+              <span className={daysLeft(item.expires_on) < 0 ? "font-medium text-flame" : "text-ember-deep"}>
+                {text(item.expires_on)}
+              </span>
+            </span>
+            <Link to={to[item.where]} className="font-medium text-ink underline underline-offset-2 hover:no-underline">
+              {t.replace}
+            </Link>
+          </li>
+        ))}
+      </ul>
+    </section>
   );
 }
 

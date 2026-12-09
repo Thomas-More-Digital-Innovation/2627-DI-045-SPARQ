@@ -1,6 +1,7 @@
 import { useState, type SubmitEvent } from "react";
 import { useLoaderData, useRevalidator } from "react-router";
 
+import { ExpiryBadge, ExpiryField } from "../../components/Expiry";
 import { Field } from "../../components/Field";
 import { AppIcon, byCategory } from "../../components/AppIcon";
 import { PencilIcon, TrashIcon } from "../../components/icons";
@@ -165,6 +166,7 @@ function Row({ app, look, onEdit }: { app: ManagedApp; look: Look; onEdit: () =>
           {/* The kind only when the name doesn't already say it. */}
           {app.name !== look.name && <span className={badgeQuiet}>{look.name}</span>}
           <AccessBadge app={app} />
+          <ExpiryBadge date={app.key_expires_on} />
         </p>
         <p className="truncate text-sm text-muted">
           {[t.authKinds[app.auth], app.url].filter(Boolean).join(" · ")}
@@ -215,6 +217,8 @@ function AppForm({ app, kind, look, kinds, onDone }: {
   // Secrets are never sent to a new address: they are entered again (the backend clears them).
   const sharedKept = !!app?.has_shared_token && app.auth === "shared" && !urlChanged;
   const authKinds = info ? (["token", "shared"] as const) : (["oauth", "token", "shared", "none"] as const);
+  // A secret of the admin's that can expire: the API key, the shared token, or the OAuth client secret.
+  const hasSecret = !!info?.admin_key || auth === "shared" || (!info && auth === "oauth");
 
   async function save(e: SubmitEvent<HTMLFormElement>) {
     e.preventDefault();
@@ -226,6 +230,7 @@ function AppForm({ app, kind, look, kinds, onDone }: {
       confirm: access === "write" ? form.get("confirm") === "on" : true,
       auth,
       shared_token: auth === "shared" ? field("shared_token") : undefined,
+      key_expires_on: hasSecret ? field("key_expires_on") || null : null,
       url: hasUrl ? url.trim() : undefined,
       ...(info
         ? { admin_key: info.admin_key ? field("admin_key") : undefined }
@@ -292,6 +297,7 @@ function AppForm({ app, kind, look, kinds, onDone }: {
             <option value="write">{t.readWrite}</option>
           </select>
         </Field>
+        {hasSecret && <ExpiryField name="key_expires_on" initial={app?.key_expires_on} hint={t.expiryHint} />}
       </div>
       {canWrite && access === "write" && (
         <label className="flex cursor-pointer items-start gap-2 text-sm">

@@ -1,7 +1,8 @@
 """The guard in front of every route: what may be reached, by whom.
 
 Only what Sparq uses gets through: /auth/*, and for a logged-in user /admin/* (which checks
-is_admin itself), /api/agents (which checks ownership itself), /api/connectors, /api/conversations (own only), /api/apps (own logins), /start, and the WebRTC offer of
+is_admin itself), /api/agents (which checks ownership itself), /api/connectors, /api/conversations (own only), /api/apps (own logins),
+/api/expiring (own tokens; admins also connectors and apps), /start, and the WebRTC offer of
 a voice session that same user started. Everything else the Pipecat runner offers
 (/api/offer, /client, /docs, websockets, ...) is refused.
 
@@ -57,7 +58,7 @@ class RequireLogin:
         if user is None:
             return await JSONResponse({"detail": "Not logged in"}, 401)(scope, receive, send)
 
-        if path in ("/api/agents", "/api/connectors", "/api/conversations", "/api/apps") or path.startswith(
+        if path in ("/api/agents", "/api/connectors", "/api/conversations", "/api/apps", "/api/expiring") or path.startswith(
             ("/admin/", "/api/agents/", "/api/conversations/", "/api/apps/")
         ):
             return await self.app(scope, receive, send)

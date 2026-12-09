@@ -33,6 +33,7 @@ const badgeBase = "inline-flex items-center whitespace-nowrap rounded-full px-2 
 export const badge = `${badgeBase} bg-teal-soft text-teal-deep ring-teal/20`; // fine, on
 export const badgeQuiet = `${badgeBase} bg-field text-ink/70 ring-line`; // neutral: a kind, read only
 export const badgeWarn = `${badgeBase} bg-ember-soft text-ember-deep ring-ember/30`; // needs attention
+export const badgeDanger = `${badgeBase} bg-flame/10 text-flame ring-flame/30`; // broken: act now (e.g. an expired key)
 
 /** Logging out: its own look (flame), so it is never mistaken for an ordinary button. */
 export const logoutButton =

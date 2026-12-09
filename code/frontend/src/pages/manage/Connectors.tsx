@@ -1,6 +1,7 @@
 import { useState, type SubmitEvent } from "react";
 import { useLoaderData, useRevalidator } from "react-router";
 
+import { ExpiryBadge, ExpiryField } from "../../components/Expiry";
 import { Field } from "../../components/Field";
 import { IconTile, type Tone } from "../../components/IconTile";
 import { ChatIcon, PencilIcon, SparkleIcon, SpeakerIcon, StarIcon, TrashIcon, WaveIcon } from "../../components/icons";
@@ -162,6 +163,7 @@ function Row({ connector: c, provider, onEdit }: { connector: Connector; provide
           {c.name}
           {c.is_default && <span className={badge}>{t.isDefault}</span>}
           {provider?.key && !c.has_key && <span className={badgeWarn}>{t.noKey}</span>}
+          {provider?.key && <ExpiryBadge date={c.key_expires_on} />}
         </p>
         <p className="truncate text-sm text-muted">{details.join(" · ")}</p>
       </div>
@@ -219,6 +221,7 @@ function ConnectorForm({ kind, providers, connector, onDone }: {
       url: p.url ? field("url") : undefined,
       models: p.model ? (JSON.parse(field("models")) as string[]) : undefined,
       api_key: p.key ? field("api_key") : undefined,
+      key_expires_on: p.key ? field("key_expires_on") || null : undefined,
       voices: kind === "tts" ? (JSON.parse(field("voices")) as string[]) : undefined,
       is_default: form.get("is_default") === "on" || undefined,
     };
@@ -265,6 +268,7 @@ function ConnectorForm({ kind, providers, connector, onDone }: {
               required={!keyKept} maxLength={4096} />
           </Field>
         )}
+        {p.key && <ExpiryField name="key_expires_on" initial={connector?.key_expires_on} />}
       </div>
       {p.model && (
         <Field group label={t.models} hint={t.modelsHint}>

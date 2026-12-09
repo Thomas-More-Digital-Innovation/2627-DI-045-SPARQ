@@ -11,7 +11,7 @@ load_dotenv(Path(__file__).parent / ".env", override=True)
 
 from pipecat.runner.run import app, main
 
-from app import admin, agents, apps, auth, connectors, conversations, vault
+from app import admin, agents, apps, auth, connectors, conversations, expiry, vault
 from app.guard import RequireLogin
 from app.bot import bot, private_logs  # noqa: F401 - the runner looks up `bot` in this module
 from app.db import init_db
@@ -29,6 +29,7 @@ if __name__ == "__main__":
     app.include_router(connectors.router)
     app.include_router(conversations.router)
     app.include_router(apps.router)
+    app.include_router(expiry.router)
     # The runner sets DEBUG logging when it starts; this runs after that, before any session.
     app.router.add_event_handler("startup", private_logs)
     app.add_middleware(RequireLogin)

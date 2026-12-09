@@ -1,7 +1,7 @@
 """Database: users, their login sessions, agents and AI connectors (PostgreSQL via SQLAlchemy)."""
 
 import os
-from datetime import datetime
+from datetime import date, datetime
 
 from sqlalchemy import JSON, ForeignKey, Index, LargeBinary, String, Text, create_engine, func, inspect, text
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, relationship, sessionmaker
@@ -64,6 +64,7 @@ class Connector(Base):
     models: Mapped[list | None] = mapped_column(JSON)  # allowed models; the first is the default
     voices: Mapped[list | None] = mapped_column(JSON)  # TTS: allowed voices
     secret: Mapped[bytes | None] = mapped_column(LargeBinary)  # the API key, encrypted (app.connectors)
+    key_expires_on: Mapped[date | None]  # when the API key stops working, if the admin knows (app.expiry)
     is_default: Mapped[bool] = mapped_column(default=False)
 
 
@@ -88,6 +89,8 @@ class App(Base):
     # OAuth client of Sparq at this server: registered automatically, or set by the admin.
     client_id: Mapped[str | None] = mapped_column(String(500))
     client_secret: Mapped[bytes | None] = mapped_column(LargeBinary)  # encrypted (app.vault)
+    # When the admin's key, shared token or client secret stops working, if known (app.expiry).
+    key_expires_on: Mapped[date | None]
 
 
 class AppLogin(Base):
@@ -98,6 +101,7 @@ class AppLogin(Base):
     user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), primary_key=True)
     app_id: Mapped[int] = mapped_column(ForeignKey("apps.id", ondelete="CASCADE"), primary_key=True)
     secret: Mapped[bytes] = mapped_column(LargeBinary)  # JSON: access/refresh token, expiry, token URL
+    expires_on: Mapped[date | None]  # a token the user entered: when it stops working, if they know (app.expiry)
 
 
 class Setting(Base):
@@ -184,6 +188,9 @@ def init_db() -> bool:
         db.execute(text("ALTER TABLE apps ADD COLUMN IF NOT EXISTS admin_key BYTEA"))
         db.execute(text("ALTER TABLE apps ADD COLUMN IF NOT EXISTS shared_token BYTEA"))
         db.execute(text("ALTER TABLE apps ALTER COLUMN url DROP NOT NULL"))
+        db.execute(text("ALTER TABLE connectors ADD COLUMN IF NOT EXISTS key_expires_on DATE"))
+        db.execute(text("ALTER TABLE apps ADD COLUMN IF NOT EXISTS key_expires_on DATE"))
+        db.execute(text("ALTER TABLE app_logins ADD COLUMN IF NOT EXISTS expires_on DATE"))
         if not db.scalar(text(
             "SELECT 1 FROM information_schema.columns WHERE table_name = 'agents' AND column_name = 'language'"
         )):

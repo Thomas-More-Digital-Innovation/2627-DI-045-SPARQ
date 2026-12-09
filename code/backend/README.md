@@ -34,6 +34,7 @@ app/config.py      languages and the rules every agent gets
 app/providers.py   the Pipecat providers a connector can use, and how each is built
 app/conversations.py /api/conversations: per conversation a summary, made by the agent's LLM at the end
 app/apps.py        /admin/apps and /api/apps: app connectors (ready-made integrations and MCP servers), each user's own login (OAuth or token) or a shared one
+app/expiry.py      /api/expiring: keys and tokens with an expiry date within a week (admins: AI and app connectors; everyone: their own tokens), for home
 app/integrations/   ready-made: ICS calendar, Trello, Home Assistant, GitHub (one module each)
 app/app_tools.py   per voice session: the agent's apps as tools, read/write rules, asking before changing
 app/vault.py       encryption of stored secrets (CONNECTOR_SECRET)
