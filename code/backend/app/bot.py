@@ -1,4 +1,5 @@
 """The voice pipeline: microphone -> STT -> LLM (with tools) -> TTS -> speaker.
+And the chat: the same agent and tools, but only the LLM: typed text in, text out.
 
 What is said stays in memory: when the session ends the summary LLM summarises it,
 only the summary is stored (app.conversations), and the logs never contain it."""
@@ -13,7 +14,7 @@ from loguru import logger
 from pipecat.audio.filters.rnnoise_filter import RNNoiseFilter
 from pipecat.audio.vad.silero import SileroVADAnalyzer
 from pipecat.audio.vad.vad_analyzer import VADParams
-from pipecat.frames.frames import LLMRunFrame
+from pipecat.frames.frames import LLMContextFrame, LLMRunFrame, LLMTextFrame
 from pipecat.observers.user_bot_latency_observer import UserBotLatencyObserver
 from pipecat.pipeline.pipeline import Pipeline
 from pipecat.pipeline.worker import PipelineParams, PipelineWorker
@@ -25,15 +26,17 @@ from pipecat.processors.aggregators.llm_response_universal import (
 from pipecat.runner.types import RunnerArguments
 from pipecat.runner.utils import create_transport
 from pipecat.transports.base_transport import BaseTransport, TransportParams
+from pipecat.turns.user_turn_strategies import ExternalUserTurnStrategies
 from pipecat.workers.runner import WorkerRunner
 
-from app.config import DEFAULT_LANGUAGE, LANGUAGES, language_name
+from app.config import CHAT_RULES, DEFAULT_LANGUAGE, LANGUAGES, language_name
 from app.app_tools import AppTools
 from app.auth import now
 from app.connectors import session_settings
 from app.conversations import summarise_and_save
+from app import handover
 from app.problems import ProblemReporter
-from app.providers import PROVIDERS, Settings, create
+from app.providers import KINDS, PROVIDERS, Settings, create
 from app.tools import TOOLS
 from app.turns import turn_settings
 
@@ -47,6 +50,8 @@ from app.turns import turn_settings
 #               whether the sentence is finished (default 0.2); it waits longer when it isn't
 VAD = VADParams(confidence=0.8, min_volume=0.7, start_secs=0.4, stop_secs=0.3)
 
+CHAT_IDLE = 30 * 60  # seconds without a message before a forgotten chat is closed
+
 
 def build_worker(
     transport: BaseTransport,
@@ -55,9 +60,10 @@ def build_worker(
     agent: dict,
     http: aiohttp.ClientSession,
     apps: AppTools,
+    history: list,
 ) -> tuple[PipelineWorker, LLMContext]:
     """Assemble the voice pipeline for one session."""
-    context = LLMContext(tools=[*TOOLS, *apps.schemas])
+    context = LLMContext(messages=history, tools=[*TOOLS, *apps.schemas])
     apps.context = context
     stt = create("stt", services["stt"], language, http)
     user_aggregator, assistant_aggregator = LLMContextAggregatorPair(
@@ -67,10 +73,7 @@ def build_worker(
             **turn_settings(stt, language, PROVIDERS["llm"][services["llm"].provider].judges_turns),
         ),
     )
-    # The date: tools take dates, and models don't know which day it is.
-    prompt = (agent_prompt(agent) + f"\n\nToday is {datetime.now().astimezone():%A %Y-%m-%d}."
-              + "".join(f"\n\n{note}" for note in apps.notes))
-    llm = create("llm", services["llm"], language, http, prompt)
+    llm = create("llm", services["llm"], language, http, session_prompt(agent, apps))
     apps.register(llm)
     pipeline = Pipeline(
         [
@@ -90,6 +93,32 @@ def build_worker(
         rtvi_processor=ProblemReporter(services),
     )
     return worker, context
+
+
+def build_chat(transport, services, language, agent, http, apps, history) -> tuple[PipelineWorker, LLMContext]:
+    """A chat: only the LLM and the agent's apps, no STT or TTS. The browser sends each message
+    (RTVI send-text) and gets the reply as the LLM writes it, over the connection's data channel."""
+    context = LLMContext(messages=history, tools=[*TOOLS, *apps.schemas])
+    apps.context = context
+    # Nothing to listen to: a message is a whole turn.
+    user_aggregator, assistant_aggregator = LLMContextAggregatorPair(
+        context, user_params=LLMUserAggregatorParams(user_turn_strategies=ExternalUserTurnStrategies()),
+    )
+    llm = create("llm", services["llm"], language, http, session_prompt(agent, apps), CHAT_RULES)
+    apps.register(llm)
+    worker = PipelineWorker(
+        Pipeline([transport.input(), user_aggregator, llm, transport.output(), assistant_aggregator]),
+        rtvi_processor=ProblemReporter(services),
+        idle_timeout_secs=CHAT_IDLE,
+        idle_timeout_frames=(LLMContextFrame, LLMTextFrame),
+    )
+    return worker, context
+
+
+def session_prompt(agent: dict, apps: AppTools) -> str:
+    # The date: tools take dates, and models don't know which day it is.
+    return (agent_prompt(agent) + f"\n\nToday is {datetime.now().astimezone():%A %Y-%m-%d}."
+            + "".join(f"\n\n{note}" for note in apps.notes))
 
 
 def latency_log() -> UserBotLatencyObserver:
@@ -146,16 +175,14 @@ async def bot(runner_args: RunnerArguments):
 
 
 async def run_session(runner_args: RunnerArguments, http: aiohttp.ClientSession):
-    transport = await create_transport(
-        runner_args,
-        # RNNoise: background noise (fans, chatter, typing) out before anything listens to it.
-        {"webrtc": lambda: TransportParams(audio_in_enabled=True, audio_out_enabled=True,
-                                           audio_in_filter=RNNoiseFilter())},
-    )
+    chat = runner_args.body.get("mode") == "chat"
+    # RNNoise: background noise (fans, chatter, typing) out before anything listens to it.
+    audio = {} if chat else {"audio_in_enabled": True, "audio_out_enabled": True, "audio_in_filter": RNNoiseFilter()}
+    transport = await create_transport(runner_args, {"webrtc": lambda: TransportParams(**audio)})
     agent = session_agent(runner_args.body)
     language = session_language(agent)
     # The agent's connectors (or the defaults) with their API keys, models and voice.
-    services = await asyncio.to_thread(session_settings, agent, language)
+    services = await asyncio.to_thread(session_settings, agent, language, ("llm",) if chat else KINDS)
     user = runner_args.body.get("user") or {}
     # The agent's apps, each with this user's own login (closed again when the session ends).
     apps = AppTools(user.get("id"), agent.get("apps") or [])
@@ -167,8 +194,12 @@ async def run_session(runner_args: RunnerArguments, http: aiohttp.ClientSession)
 
 
 async def converse(runner_args, transport, services, language, agent, http, apps):
-    worker, context = build_worker(transport, services, language, agent, http, apps)
-    started_at = now()
+    chat = runner_args.body.get("mode") == "chat"
+    user_id = (runner_args.body.get("user") or {}).get("id")
+    conversation = await handover.begin(user_id, agent.get("id"), now(), runner_args.body.get("continue") is True)
+    history = conversation.messages
+    worker, context = (build_chat if chat else build_worker)(
+        transport, services, language, agent, http, apps, [*history])
     runner = WorkerRunner(handle_sigint=runner_args.handle_sigint)
     await runner.add_workers(worker)
 
@@ -181,9 +212,17 @@ async def converse(runner_args, transport, services, language, agent, http, apps
     )
     if name := first_name(runner_args.body):
         greeting += f" The user's first name is {name}."
+    if history:
+        greeting = (
+            "The user switched from the chat to a call, in the same conversation. Don't introduce yourself "
+            "and don't repeat what was said: in one short sentence, say you're on the line and pick up where "
+            f"you were. Speak {language_name(language)}."
+        )
 
     @worker.rtvi.event_handler("on_client_ready")
     async def on_client_ready(rtvi):
+        if chat:
+            return  # the user writes first
         context.add_message({"role": "developer", "content": greeting})
         await worker.queue_frames([LLMRunFrame()])
 
@@ -194,5 +233,6 @@ async def converse(runner_args, transport, services, language, agent, http, apps
 
     await runner.run()
     # The pipeline has stopped; what was said is summarised (by the summary LLM), then forgotten.
-    user = runner_args.body.get("user") or {}
-    await summarise_and_save(context, language, http, user.get("id"), agent, started_at)
+    # Unless the user switched between calling and chatting: then the next session goes on with it.
+    if await handover.ended(user_id, conversation, context.get_messages()):
+        await summarise_and_save(context, language, http, user_id, agent, conversation.started_at)

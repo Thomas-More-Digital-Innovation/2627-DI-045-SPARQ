@@ -16,6 +16,14 @@ VOICE_RULES = (
     "never claim to have done something that no tool has done."
 )
 
+# The same for a chat: the reply is read, not heard.
+CHAT_RULES = (
+    "You are in a text chat: the user types and reads. Answer directly and keep it short, unless "
+    "they ask for more. Use simple markdown where it helps (short lists, **bold**), no tables or "
+    "headings for a short answer. Ask at most one question at a time. Use the available tools when "
+    "they help, and never claim to have done something that no tool has done."
+)
+
 
 # The languages a user can pick in the app; the first is the default. The name is how
 # the LLM is told what to speak (a name, not a code it might read out).

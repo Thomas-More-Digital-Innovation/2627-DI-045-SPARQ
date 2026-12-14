@@ -24,6 +24,7 @@ from starlette.types import ASGIApp, Receive, Scope, Send
 
 from app.agents import agent_for_session
 from app.connectors import missing_kinds
+from app.providers import KINDS
 from app.auth import COOKIE, user_from_token
 
 PUBLIC = ("/auth/",)
@@ -80,15 +81,19 @@ class RequireLogin:
         data.pop("request_data", None)
         data.pop("requestData", None)
         if path == "/start":
-            # The one thing the client chooses: which agent. Checked: shared or the user's own.
+            # What the client chooses: a call or a chat, and which agent. Checked: shared or the user's own.
+            chat = isinstance(client_body, dict) and client_body.get("mode") == "chat"
             agent_id = client_body.get("agent_id") if isinstance(client_body, dict) else None
             agent = await run_in_threadpool(agent_for_session, user, agent_id)
             if agent is None:
                 return await JSONResponse({"detail": "Choose an agent"}, 422)(scope, receive, send)
-            # Without an LLM, STT and TTS the session would start and drop at once.
-            if missing := await run_in_threadpool(missing_kinds):
+            # Without an LLM (a call: also STT and TTS) the session would start and drop at once.
+            if missing := await run_in_threadpool(missing_kinds, ("llm",) if chat else KINDS):
                 return await JSONResponse({"detail": f"No {', '.join(missing)} connector"}, 409)(scope, receive, send)
-            data["body"] = {"user": {**user.public(), "id": user.id}, "agent": agent}
+            data["body"] = {"user": {**user.public(), "id": user.id}, "agent": agent,
+                            "mode": "chat" if chat else "call",
+                            # Goes on with this user's own last conversation (app.handover).
+                            "continue": isinstance(client_body, dict) and client_body.get("continue") is True}
         raw = json.dumps(data).encode()
 
         async def receive() -> dict:

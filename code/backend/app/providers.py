@@ -157,7 +157,7 @@ def _given(**values):
 
 
 def create(kind: str, settings: Settings, language: str, http: aiohttp.ClientSession,
-           system_prompt: str | None = None):
+           system_prompt: str | None = None, rules: str = VOICE_RULES):
     """Build the Pipecat service for one session. Imported here: only what is used is loaded."""
     p = PROVIDERS[kind][settings.provider]
     module, cls = p.service.split(":")
@@ -177,7 +177,7 @@ def create(kind: str, settings: Settings, language: str, http: aiohttp.ClientSes
     values = {"model": model, "extra": _extra(p, model) if kind == "llm" else None}
     if kind == "llm":
         values["system_instruction"] = (
-            f"{system_prompt}\n\n{VOICE_RULES}\n\n"
+            f"{system_prompt}\n\n{rules}\n\n"
             f"Always speak {language_name(language)}, also when instructions are in another language."
         )
     elif p.language:

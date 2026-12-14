@@ -12,15 +12,17 @@ import { Link, useLoaderData, useNavigate } from "react-router";
 
 import { AgentAvatar } from "../components/AgentAvatar";
 import { AgentPicker } from "../components/AgentPicker";
+import { Markdown } from "../components/Markdown";
 import { daysLeft, useExpiryText } from "../components/Expiry";
 import { SparqMark } from "../components/SparqMark";
-import { iconButton, primaryButton } from "../components/ui";
+import { iconButton, primaryButton, secondaryButton } from "../components/ui";
 import { useT } from "../i18n";
 import { CONNECTOR_KINDS, fetchMe, listConnectorNames, listExpiring, type Agent, type Expiring } from "../lib/api";
 import { client, connect } from "../lib/pipecat";
 import { isProblem, problemText } from "../lib/problem";
 import { useAgentChoice } from "../stores/agent";
 import { useAuth } from "../stores/auth";
+import { useChat, type ChatItem } from "../stores/chat";
 
 type Turn = "idle" | "user" | "thinking" | "bot";
 
@@ -33,13 +35,16 @@ export function Talk() {
   const [error, setError] = useState<string | null>(null);
   const agents = useLoaderData<Agent[]>(); // the agents this user may talk to
   const { agentId, recent, choose } = useAgentChoice();
+  const { mode, items, waiting, switching, begin, change } = useChat();
+  const chatting = mode === "chat";
   // The chosen one, else the first: a removed or no longer shared agent is not kept.
   const agent = agents.find((a) => a.id === agentId) ?? agents[0] ?? null;
 
   const navigate = useNavigate();
   const live = state === "ready";
   const idle = state === "disconnected" || state === "error";
-  const visible = messages.filter((m) => m.role !== "system");
+  const visible = chatting || switching ? [] : messages.filter((m) => m.role !== "system");
+  const empty = visible.length === 0 && items.length === 0;
 
   // A dropped connection is reported here too, not only a failed start.
   useRTVIClientEvent(RTVIEvent.Error, () => setError(t.talk.dropped));
@@ -50,34 +55,53 @@ export function Talk() {
   // It works again.
   useRTVIClientEvent(RTVIEvent.BotStartedSpeaking, () => setError(null));
 
-  async function start() {
+  async function start(mode: "call" | "chat") {
     setError(null);
     if (!agent) return;
+    begin(mode);
+    await open(agent.id, mode, false);
+  }
+
+  /** From calling to chatting or back, in the same conversation: the agent remembers it. */
+  async function switchTo(next: "call" | "chat") {
+    if (!agent || next === mode || !live || switching) return;
+    setError(null);
+    change(next, visible.flatMap(said));
+    await client.disconnect().catch(() => undefined);
+    await open(agent.id, next, true);
+  }
+
+  async function open(agentId: number, mode: "call" | "chat", goOn: boolean) {
     try {
-      await connect(agent.id);
+      await connect(agentId, mode, goOn);
     } catch {
+      useChat.setState({ switching: false });
       // The session may have expired since this page loaded.
       if (!(await fetchMe())) return navigate("/login");
       // No LLM, STT or TTS set up, or (admins see it) an expired API key: say so, instead of "try again".
       const [names, expiring] = await Promise.all([listConnectorNames().catch(() => []), listExpiring().catch(() => [])]);
       const kinds = new Set(names.map((c) => c.kind));
       const expired = expiring.find((i) => i.where === "connector" && daysLeft(i.expires_on) < 0);
-      setError(!CONNECTOR_KINDS.every((k) => kinds.has(k)) ? t.talk.noAi
+      setError(!(mode === "chat" ? (["llm"] as const) : CONNECTOR_KINDS).every((k) => kinds.has(k)) ? t.talk.noAi
         : expired ? t.talk.keyExpired.replace("{name}", expired.name) : t.talk.noConnect);
     }
   }
 
   return (
     <>
-      <div className="mx-auto w-full max-w-2xl flex-1 px-5 pb-40">
-        {visible.length === 0 && <ExpiryNotice />}
+      <div className="mx-auto w-full max-w-2xl flex-1 px-5 pb-52">
+        {empty && <ExpiryNotice />}
         {!agent ? (
           <NoAgents />
-        ) : visible.length === 0 ? (
-          <Welcome name={user?.first_name ?? ""} live={live} agent={agent}
+        ) : empty ? (
+          <Welcome name={user?.first_name ?? ""} live={live} chatting={chatting} agent={agent}
             agents={agents} recent={recent} onChoose={idle ? (a) => choose(a.id) : undefined} />
         ) : (
-          <Conversation messages={visible} thinking={voice.turn === "thinking"} agent={agent} />
+          <>
+            {/* The chat, and what was said before switching; below it the call that runs now. */}
+            {items.length > 0 && <ChatMessages items={items} waiting={waiting} agent={agent} />}
+            {!chatting && <Conversation messages={visible} thinking={voice.turn === "thinking"} agent={agent} />}
+          </>
         )}
       </div>
 
@@ -86,8 +110,12 @@ export function Talk() {
           state={state}
           voice={voice}
           error={error}
+          chatting={chatting}
+          switching={switching}
+          onSwitch={switchTo}
           agent={agent}
           onStart={start}
+          onError={setError}
           onStop={() => client.disconnect()}
         />
       )}
@@ -154,6 +182,7 @@ const SHOWN = 4;
 function Welcome(props: {
   name: string;
   live: boolean;
+  chatting: boolean;
   agent: Agent;
   agents: Agent[];
   recent: number[];
@@ -177,7 +206,7 @@ function Welcome(props: {
         {greeting(t.greeting)}, {props.name}.
       </h1>
       <p className="mt-4 text-lg text-muted">
-        {props.live ? t.listening.replace("{name}", agent.name) : t.choose}
+        {props.live ? (props.chatting ? t.chatReady : t.listening).replace("{name}", agent.name) : t.choose}
       </p>
       {agents.length > 1 && (
         <ul className="mt-8 flex flex-wrap justify-center gap-2" aria-label={t.choose}>
@@ -251,6 +280,132 @@ function Conversation(props: { messages: ConversationMessage[]; thinking: boolea
   );
 }
 
+/** Calling or chatting: switches in the middle of the conversation. */
+function ModeSwitch(props: { chatting: boolean; disabled: boolean; onSwitch: (mode: "call" | "chat") => void }) {
+  const t = useT().talk;
+  return (
+    <div role="group" aria-label={t.modes} className="flex rounded-full border border-line bg-white p-1 shadow-sm">
+      {(["call", "chat"] as const).map((mode) => {
+        const current = (mode === "chat") === props.chatting;
+        return (
+          <button
+            key={mode}
+            aria-pressed={current}
+            disabled={props.disabled && !current}
+            onClick={() => props.onSwitch(mode)}
+            className={`flex items-center gap-2 rounded-full px-4 py-1.5 text-sm font-medium transition disabled:opacity-40 ` +
+              `focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-lavender ` +
+              (current ? "bg-ink text-white" : "text-muted hover:bg-field hover:text-ink")}
+          >
+            {mode === "call" ? <PhoneIcon /> : <ChatIcon />} {t[mode]}
+          </button>
+        );
+      })}
+    </div>
+  );
+}
+
+/** What was said in a call, as plain text: kept on the page after switching to the chat. */
+function said(m: ConversationMessage): Pick<ChatItem, "role" | "text">[] {
+  if (m.role !== "user" && m.role !== "assistant") return [];
+  const words = m.parts.map((p) => text(p.text)).filter((p) => typeof p === "string").join(" ").trim();
+  return words ? [{ role: m.role === "user" ? "user" : "agent", text: words }] : [];
+}
+
+/** A chat: what you typed, the reply as it is written, and what the agent looked up or did. */
+function ChatMessages({ items, waiting, agent }: { items: ChatItem[]; waiting: boolean; agent: Agent }) {
+  const t = useT().talk;
+  const end = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    end.current?.scrollIntoView({ behavior: "smooth", block: "end" });
+  }, [items, waiting]);
+
+  return (
+    <ol className="flex flex-col gap-6 pt-10" aria-live="polite">
+      {items.map((item) =>
+        item.role === "user" ? (
+          <li key={item.id} className="max-w-[80%] self-end rounded-3xl rounded-br-lg bg-lavender-soft px-5 py-3 leading-relaxed break-words whitespace-pre-wrap">
+            {item.text}
+          </li>
+        ) : item.role === "action" ? (
+          <li key={item.id} className="flex items-center gap-2 pl-10 text-sm text-muted">
+            <span className="size-1.5 rounded-full bg-teal" />
+            {item.done ? t.lookedUp : t.lookingUp}
+            {item.text && `: ${t.actions[item.text] ?? item.text.replaceAll("_", " ")}`}
+          </li>
+        ) : (
+          <li key={item.id} className="flex gap-3">
+            <AgentAvatar agent={agent} className="mt-0.5 size-7 shrink-0 text-xs" />
+            <div className="min-w-0 flex-1 break-words"><Markdown>{item.text}</Markdown></div>
+          </li>
+        ),
+      )}
+      {waiting && (
+        <li className="flex items-center gap-3" aria-label={t.thinking.replace("{name}", agent.name)}>
+          <AgentAvatar agent={agent} className="size-7 animate-pulse text-xs" />
+          <Dots />
+        </li>
+      )}
+      <div ref={end} />
+    </ol>
+  );
+}
+
+const MAX_MESSAGE = 4000; // characters
+
+/** Where you type: Enter sends, Shift+Enter starts a new line. */
+function Composer(props: { agent: Agent; ready: boolean; onStop: () => void; onError: (error: string | null) => void }) {
+  const t = useT().talk;
+  const send = useChat((s) => s.send);
+  const [text, setText] = useState("");
+  const label = t.message.replace("{name}", props.agent.name);
+  const sendable = props.ready && text.trim() !== "";
+
+  async function submit() {
+    if (!sendable) return;
+    const message = text.trim();
+    setText("");
+    props.onError(null);
+    try {
+      await send(message);
+    } catch {
+      setText(message);
+      props.onError(t.notSent);
+    }
+  }
+
+  return (
+    <form
+      className="flex w-full items-end gap-2 rounded-3xl bg-white p-2 pl-5 shadow-[0_12px_40px_-12px_rgb(29_27_34/0.2)]"
+      onSubmit={(e) => { e.preventDefault(); void submit(); }}
+    >
+      <textarea
+        autoFocus
+        rows={1}
+        maxLength={MAX_MESSAGE}
+        value={text}
+        aria-label={label}
+        placeholder={props.ready ? label : t.status.connecting}
+        onChange={(e) => setText(e.target.value)}
+        onKeyDown={(e) => {
+          // isComposing: Enter that confirms a character (Japanese, accents) doesn't send.
+          if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) {
+            e.preventDefault();
+            void submit();
+          }
+        }}
+        className="field-sizing-content max-h-40 min-h-9 flex-1 resize-none bg-transparent py-1.5 leading-relaxed placeholder:text-muted focus:outline-none"
+      />
+      <button type="submit" disabled={!sendable} aria-label={t.send} className={`${iconButton} bg-ink text-white hover:bg-ink/85`}>
+        <SendIcon />
+      </button>
+      <button type="button" onClick={props.onStop} aria-label={t.end} className={iconButton}>
+        <StopIcon />
+      </button>
+    </form>
+  );
+}
+
 function Message({ message, agent }: { message: ConversationMessage; agent: Agent }) {
   const t = useT().talk;
   if (message.role === "function_call") {
@@ -285,15 +440,19 @@ function VoiceBar(props: {
   state: string;
   voice: ReturnType<typeof useVoice>;
   error: string | null;
+  chatting: boolean;
+  switching: boolean;
+  onSwitch: (mode: "call" | "chat") => void;
   agent: Agent;
-  onStart: () => void;
+  onStart: (mode: "call" | "chat") => void;
+  onError: (error: string | null) => void;
   onStop: () => void;
 }) {
   const { state, voice, error } = props;
   const t = useT().talk;
   const { enableMic, isMicEnabled } = usePipecatClientMicControl();
-  const idle = state === "disconnected" || state === "error";
-  const ready = state === "ready";
+  const idle = !props.switching && (state === "disconnected" || state === "error");
+  const ready = state === "ready" && !props.switching;
 
   return (
     <div className="fixed inset-x-0 bottom-[calc(3.75rem+max(0.5rem,env(safe-area-inset-bottom)))] bg-gradient-to-t md:bottom-0 from-canvas via-canvas/90 to-transparent px-5 pt-10 pb-6">
@@ -303,10 +462,18 @@ function VoiceBar(props: {
             {error}
           </p>
         )}
+        {!idle && <ModeSwitch chatting={props.chatting} disabled={!ready} onSwitch={props.onSwitch} />}
         {idle ? (
-          <button className={`${primaryButton} px-8 py-4 text-base`} onClick={props.onStart}>
-            <MicIcon /> {t.start}
-          </button>
+          <div className="flex gap-3">
+            <button className={`${primaryButton} px-7 py-4 text-base`} onClick={() => props.onStart("call")}>
+              <PhoneIcon /> {t.call}
+            </button>
+            <button className={`${secondaryButton} px-7 py-4 text-base`} onClick={() => props.onStart("chat")}>
+              <ChatIcon /> {t.chat}
+            </button>
+          </div>
+        ) : props.chatting ? (
+          <Composer agent={props.agent} ready={ready} onStop={props.onStop} onError={props.onError} />
         ) : (
           <div className="flex w-full items-center gap-3 rounded-full bg-white p-2 pl-3 shadow-[0_12px_40px_-12px_rgb(29_27_34/0.2)]">
             <SparqMark
@@ -395,6 +562,30 @@ function Dots() {
 
 const icon = { viewBox: "0 0 24 24", className: "size-5", fill: "none", stroke: "currentColor",
   strokeWidth: 1.8, strokeLinecap: "round" as const, strokeLinejoin: "round" as const, "aria-hidden": true };
+
+function PhoneIcon() {
+  return (
+    <svg {...icon}>
+      <path d="M6.5 3.5h3l1.5 4-2 1.5a12 12 0 0 0 6 6l1.5-2 4 1.5v3a2 2 0 0 1-2.2 2A16.5 16.5 0 0 1 4.5 5.7a2 2 0 0 1 2-2.2Z" />
+    </svg>
+  );
+}
+
+function ChatIcon() {
+  return (
+    <svg {...icon}>
+      <path d="M20 11.5a7.5 7.5 0 0 1-11 6.6L4 20l1.6-4.6A7.5 7.5 0 1 1 20 11.5Z" />
+    </svg>
+  );
+}
+
+function SendIcon() {
+  return (
+    <svg {...icon}>
+      <path d="M12 19V5M6 11l6-6 6 6" />
+    </svg>
+  );
+}
 
 function MicIcon() {
   return (

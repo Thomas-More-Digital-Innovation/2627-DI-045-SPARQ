@@ -36,13 +36,13 @@ def seed_local():
         db.commit()
 
 
-def session_settings(agent: dict, language: str) -> dict[str, Settings]:
+def session_settings(agent: dict, language: str, kinds: tuple[str, ...] = KINDS) -> dict[str, Settings]:
     """For the bot: per kind the agent's connector (or the default) with its API key, and
     the model and voice the agent chose, if the connector still allows them."""
     ids, models = agent.get("connectors") or {}, agent.get("models") or {}
     settings = {}
     with Session() as db:
-        for kind in KINDS:
+        for kind in kinds:
             chosen = ids.get(kind)
             connector = (db.get(Connector, chosen) if chosen else None) or db.scalar(
                 select(Connector).where(Connector.kind == kind).order_by(Connector.is_default.desc(), Connector.id)
@@ -54,11 +54,11 @@ def session_settings(agent: dict, language: str) -> dict[str, Settings]:
     return settings
 
 
-def missing_kinds() -> list[str]:
-    """Kinds without any connector: a voice session can't run then."""
+def missing_kinds(kinds: tuple[str, ...] = KINDS) -> list[str]:
+    """Which of these kinds have no connector: a session that needs them can't run then."""
     with Session() as db:
         present = set(db.scalars(select(Connector.kind).distinct()))
-    return [kind for kind in KINDS if kind not in present]
+    return [kind for kind in kinds if kind not in present]
 
 
 def summary_settings() -> Settings:
