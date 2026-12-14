@@ -2,6 +2,7 @@ import { useState } from "react";
 import { useLoaderData, useRevalidator } from "react-router";
 
 import { AgentAvatar } from "../components/AgentAvatar";
+import { Markdown } from "../components/Markdown";
 import { PageTitle } from "../components/PageTitle";
 import { SearchInput } from "../components/SearchInput";
 import { card, dangerButton, ghostButton } from "../components/ui";
@@ -85,7 +86,7 @@ function Item({ conversation: c, agent }: { conversation: Conversation; agent?: 
           <button className={ghostButton} onClick={() => setConfirming(true)}>{t.delete}</button>
         )}
       </div>
-      <p className={`leading-relaxed ${c.summary ? "" : "text-muted italic"}`}>{c.summary ?? t.noSummary}</p>
+      {c.summary ? <Markdown>{c.summary}</Markdown> : <p className="text-muted italic">{t.noSummary}</p>}
       {error && <p role="alert" className="text-sm text-flame">{t.failed}</p>}
     </li>
   );

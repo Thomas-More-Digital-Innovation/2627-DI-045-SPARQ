@@ -12,6 +12,7 @@ import aiohttp
 from pipecat.transcriptions.language import Language
 
 from app.config import LANGUAGES, PIPER_VOICES, VOICE_RULES, language_name
+from app.turns import voice_only
 
 KINDS = ("llm", "stt", "tts")
 
@@ -29,7 +30,9 @@ class Provider:
     language: bool = True  # STT/TTS: give the session language
     voices: dict[str, str] | None = field(default=None)  # TTS: default voice per language, if any
     fixed: dict = field(default_factory=dict)  # always passed to the service
+    extra: dict = field(default_factory=dict)  # always added to each request (Pipecat Settings.extra)
     http: bool = False  # needs an aiohttp session
+    judges_turns: bool = True  # LLM: also judges whether the user was finished (app.turns)
 
 
 def _openai_compatible(label: str, module: str, cls: str) -> Provider:
@@ -39,10 +42,19 @@ def _openai_compatible(label: str, module: str, cls: str) -> Provider:
 # Docker's host address: the local AI of docker-compose.ai.yml.
 HOST = "http://host.docker.internal"
 
+# How long to wait for the transcript after the user's last word. Pipecat's own values (0.35-0.8 s)
+# assume its shorter VAD stop_secs: with ours (app.bot) no time was left, and after a pause the agent
+# answered before the rest had arrived. No delay for the services below that use it: they say when
+# a transcript is final, which ends the wait. (Cartesia doesn't: it gets just enough.)
+STT_WAIT = {"ttfs_p99_latency": 1.5}
+
 PROVIDERS: dict[str, dict[str, Provider]] = {
     "llm": {
+        # No thinking first: a spoken reply can't wait for it (qwen3.5:9b: 16 s with, 1 s without).
+        # Models that can't think ignore it.
         "ollama": Provider("Ollama (local)", "ollama.llm:OLLamaLLMService", key=False, url="base_url", url_required=True,
-                           default_url=f"{HOST}:11434/v1", default_model="qwen2.5:3b"),
+                           default_url=f"{HOST}:11434/v1", default_model="qwen3.5:9b",
+                           extra={"reasoning_effort": "none"}, judges_turns=False),
         "anthropic": Provider("Anthropic", "anthropic.llm:AnthropicLLMService", default_model="claude-opus-5-5"),
         "openai": _openai_compatible("OpenAI (or compatible)", "openai", "OpenAILLMService"),
         "google": Provider("Google Gemini", "google.llm:GoogleLLMService"),
@@ -67,13 +79,13 @@ PROVIDERS: dict[str, dict[str, Provider]] = {
                             default_url=f"{HOST}:8000/v1", default_model="Systran/faster-whisper-small",
                             fixed={"api_key": "local"}),
         "openai": Provider("OpenAI", "openai.stt:OpenAISTTService", url="base_url"),
-        "deepgram": Provider("Deepgram", "deepgram.stt:DeepgramSTTService"),
-        "assemblyai": Provider("AssemblyAI", "assemblyai.stt:AssemblyAISTTService"),
+        "deepgram": Provider("Deepgram", "deepgram.stt:DeepgramSTTService", fixed=STT_WAIT),
+        "assemblyai": Provider("AssemblyAI", "assemblyai.stt:AssemblyAISTTService", fixed=STT_WAIT),
         "groq": Provider("Groq", "groq.stt:GroqSTTService"),
-        "cartesia": Provider("Cartesia", "cartesia.stt:CartesiaSTTService"),
-        "elevenlabs": Provider("ElevenLabs", "elevenlabs.stt:ElevenLabsRealtimeSTTService"),
+        "cartesia": Provider("Cartesia", "cartesia.stt:CartesiaSTTService", fixed={"ttfs_p99_latency": 1.1}),
+        "elevenlabs": Provider("ElevenLabs", "elevenlabs.stt:ElevenLabsRealtimeSTTService", fixed=STT_WAIT),
         "gladia": Provider("Gladia", "gladia.stt:GladiaSTTService"),
-        "soniox": Provider("Soniox", "soniox.stt:SonioxSTTService"),
+        "soniox": Provider("Soniox", "soniox.stt:SonioxSTTService", fixed=STT_WAIT),
     },
     "tts": {
         "piper": Provider("Piper (local)", "piper.tts:PiperHttpTTSService", key=False, url="base_url", url_required=True,
@@ -126,6 +138,19 @@ class Settings:
     voice: str | None  # TTS; None: the provider's default for the language
 
 
+# Per model family, whichever provider hosts it: what each request adds (over the provider's).
+# gpt-oss always reasons first (it can't be turned off): low is enough for a spoken reply.
+MODEL_EXTRA = {"gpt-oss": {"reasoning_effort": "low"}}
+
+
+def _extra(p: Provider, model: str | None) -> dict | None:
+    extra = dict(p.extra)
+    for family, values in MODEL_EXTRA.items():
+        if model and family in model:
+            extra.update(values)
+    return extra or None
+
+
 def _given(**values):
     """Drop unset values so the Pipecat default applies."""
     return {name: value for name, value in values.items() if value is not None}
@@ -137,6 +162,8 @@ def create(kind: str, settings: Settings, language: str, http: aiohttp.ClientSes
     p = PROVIDERS[kind][settings.provider]
     module, cls = p.service.split(":")
     Service = getattr(importlib.import_module(f"pipecat.services.{module}"), cls)
+    if kind == "stt":
+        Service = voice_only(Service)
 
     options = dict(p.fixed)
     if p.key:
@@ -146,7 +173,8 @@ def create(kind: str, settings: Settings, language: str, http: aiohttp.ClientSes
     if p.http:
         options["aiohttp_session"] = http
 
-    values = {"model": (settings.model or p.default_model) if p.model else None}
+    model = (settings.model or p.default_model) if p.model else None
+    values = {"model": model, "extra": _extra(p, model) if kind == "llm" else None}
     if kind == "llm":
         values["system_instruction"] = (
             f"{system_prompt}\n\n{VOICE_RULES}\n\n"

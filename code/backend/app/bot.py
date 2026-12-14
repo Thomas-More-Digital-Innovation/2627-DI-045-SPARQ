@@ -10,8 +10,11 @@ from datetime import datetime
 
 import aiohttp
 from loguru import logger
+from pipecat.audio.filters.rnnoise_filter import RNNoiseFilter
 from pipecat.audio.vad.silero import SileroVADAnalyzer
+from pipecat.audio.vad.vad_analyzer import VADParams
 from pipecat.frames.frames import LLMRunFrame
+from pipecat.observers.user_bot_latency_observer import UserBotLatencyObserver
 from pipecat.pipeline.pipeline import Pipeline
 from pipecat.pipeline.worker import PipelineParams, PipelineWorker
 from pipecat.processors.aggregators.llm_context import LLMContext
@@ -29,8 +32,20 @@ from app.app_tools import AppTools
 from app.auth import now
 from app.connectors import session_settings
 from app.conversations import summarise_and_save
-from app.providers import Settings, create
+from app.problems import ProblemReporter
+from app.providers import PROVIDERS, Settings, create
 from app.tools import TOOLS
+from app.turns import turn_settings
+
+
+# When a voice is heard (Silero VAD, after RNNoise removed background noise); whose turn it is,
+# is decided in app.turns. Pipecat's defaults react to 0.2 s of any sound: a cough, a click or a
+# door, and a breath in the middle of a sentence counted as the end of a turn.
+#   confidence, min_volume: how sure, and how loud, before it counts as speech (default 0.7, 0.6)
+#   start_secs: this much speech before it counts as a voice (default 0.2)
+#   stop_secs:  this much silence before Smart Turn (Pipecat's default end-of-turn model) judges
+#               whether the sentence is finished (default 0.2); it waits longer when it isn't
+VAD = VADParams(confidence=0.8, min_volume=0.7, start_secs=0.4, stop_secs=0.3)
 
 
 def build_worker(
@@ -44,9 +59,13 @@ def build_worker(
     """Assemble the voice pipeline for one session."""
     context = LLMContext(tools=[*TOOLS, *apps.schemas])
     apps.context = context
+    stt = create("stt", services["stt"], language, http)
     user_aggregator, assistant_aggregator = LLMContextAggregatorPair(
         context,
-        user_params=LLMUserAggregatorParams(vad_analyzer=SileroVADAnalyzer()),
+        user_params=LLMUserAggregatorParams(
+            vad_analyzer=SileroVADAnalyzer(params=VAD),
+            **turn_settings(stt, language, PROVIDERS["llm"][services["llm"].provider].judges_turns),
+        ),
     )
     # The date: tools take dates, and models don't know which day it is.
     prompt = (agent_prompt(agent) + f"\n\nToday is {datetime.now().astimezone():%A %Y-%m-%d}."
@@ -56,7 +75,7 @@ def build_worker(
     pipeline = Pipeline(
         [
             transport.input(),
-            create("stt", services["stt"], language, http),
+            stt,
             user_aggregator,
             llm,
             create("tts", services["tts"], language, http),
@@ -67,8 +86,23 @@ def build_worker(
     worker = PipelineWorker(
         pipeline,
         params=PipelineParams(enable_metrics=True, enable_usage_metrics=True),
+        observers=[latency_log()],
+        rtvi_processor=ProblemReporter(services),
     )
     return worker, context
+
+
+def latency_log() -> UserBotLatencyObserver:
+    """Per turn, where the wait between the user's last word and the agent's first went (waiting
+    for the end of the turn, transcription, LLM, speech): only durations and service names, never
+    what was said, so it is logged at INFO."""
+    observer = UserBotLatencyObserver()
+
+    @observer.event_handler("on_latency_breakdown")
+    async def on_latency_breakdown(_observer, breakdown):
+        logger.info("Turn latency:\n  " + "\n  ".join(breakdown.turn_contribution_lines()))
+
+    return observer
 
 
 def private_logs():
@@ -114,7 +148,9 @@ async def bot(runner_args: RunnerArguments):
 async def run_session(runner_args: RunnerArguments, http: aiohttp.ClientSession):
     transport = await create_transport(
         runner_args,
-        {"webrtc": lambda: TransportParams(audio_in_enabled=True, audio_out_enabled=True)},
+        # RNNoise: background noise (fans, chatter, typing) out before anything listens to it.
+        {"webrtc": lambda: TransportParams(audio_in_enabled=True, audio_out_enabled=True,
+                                           audio_in_filter=RNNoiseFilter())},
     )
     agent = session_agent(runner_args.body)
     language = session_language(agent)

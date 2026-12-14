@@ -3,7 +3,7 @@ LLM (Manage > AI connectors), the same for every agent.
 What was said is never stored: not in the database, not in the logs (see app.bot)."""
 
 import asyncio
-from datetime import datetime, timedelta
+from datetime import datetime
 
 from fastapi import APIRouter, Depends, HTTPException
 from loguru import logger
@@ -15,22 +15,28 @@ from app.config import language_name
 from app.connectors import summary_settings
 from app.db import Conversation, Session, User
 from app.providers import create
+from app.turns import without_marker
 
 MAX_TRANSCRIPT = 30_000  # characters, the end of the conversation: fits any model's context
 TIMEOUT = 60  # seconds: a hanging LLM must not keep the session around
 # Only a conversation of some substance gets a summary (and a place in the history):
-# at least this long, or this many words said by the user and the agent together.
-MIN_DURATION = timedelta(minutes=5)
-MIN_WORDS = 150
+# at least this many words said by the user and the agent together.
+MIN_WORDS = 300
+# The sections of a summary, per language of the conversation; others: the LLM translates the English.
+SECTIONS = {
+    "en": ("In short", "Discussed", "Decided", "Still open"),
+    "nl": ("In het kort", "Besproken", "Afgesproken", "Nog open"),
+}
 
 
 def _transcript(context: LLMContext) -> str:
     """What the user and the agent said (not the instructions or tool calls)."""
     names = {"user": "User", "assistant": "Agent"}
     lines = [
-        f"{names[m['role']]}: {m['content']}"
+        f"{names[m['role']]}: {text}"
         for m in context.get_messages()
-        if isinstance(m, dict) and m.get("role") in names and isinstance(m.get("content"), str) and m["content"].strip()
+        if isinstance(m, dict) and m.get("role") in names and isinstance(m.get("content"), str)
+        and (text := without_marker(m["content"]))
     ]
     return "\n".join(lines) if any(line.startswith("User:") for line in lines) else ""
 
@@ -42,14 +48,20 @@ async def summarise(context: LLMContext, language: str, http) -> str | None:
     if not transcript:
         return None
     llm = create("llm", await asyncio.to_thread(summary_settings), language, http, "")
+    short, discussed, decided, still_open = SECTIONS.get(language, SECTIONS["en"])
     request = LLMContext(messages=[{"role": "user", "content": transcript[-MAX_TRANSCRIPT:]}])
     summary = await llm.run_inference(
         request,
-        max_tokens=400,
+        max_tokens=700,
         system_instruction=(
-            "Summarise this conversation between a user and an AI agent in a few short sentences: "
-            "what it was about, what was decided or found out, and what is still open. Refer to them as "
-            f"'you' (the user) and 'the agent'. Plain text, no lists or markdown. Write in {language_name(language)}."
+            "Summarise this conversation between a user and an AI agent in markdown, with these sections:\n\n"
+            f"## {short}\nOne or two sentences: what it was about and what came out of it.\n\n"
+            f"## {discussed}\n- The main points, one short bullet each (at most 5), starting with the topic in **bold**.\n\n"
+            f"## {decided}\n- What was decided or done, with names, dates and times.\n\n"
+            f"## {still_open}\n- What still has to be done or answered.\n\n"
+            "Leave out a section when there is nothing for it. Only what was really said: make nothing up. "
+            "Answer with the summary only: no introduction, no code block, no other headings, links or tables. "
+            f"Write to the user as 'you' and call the AI 'the agent'. Write everything in {language_name(language)}."
         ),
     )
     return summary.strip() if summary and summary.strip() else None
@@ -62,16 +74,16 @@ def save(user_id: int, agent: dict, started_at: datetime, summary: str | None):
         db.commit()
 
 
-def worth_summarising(transcript: str, started_at: datetime) -> bool:
-    """Something said by the user, and long enough or enough words (MIN_DURATION, MIN_WORDS)."""
+def worth_summarising(transcript: str) -> bool:
+    """Something said by the user, and enough words (MIN_WORDS)."""
     if not transcript:
         return False
-    return now() - started_at >= MIN_DURATION or len(transcript.split()) >= MIN_WORDS
+    return len(transcript.split()) >= MIN_WORDS
 
 
 async def summarise_and_save(context, language: str, http, user_id: int | None, agent: dict, started_at: datetime):
     """After a session. A short conversation (see worth_summarising) is not saved."""
-    if not user_id or not worth_summarising(_transcript(context), started_at):
+    if not user_id or not worth_summarising(_transcript(context)):
         return
     try:
         summary = await asyncio.wait_for(summarise(context, language, http), TIMEOUT)

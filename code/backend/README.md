@@ -40,6 +40,8 @@ app/app_tools.py   per voice session: the agent's apps as tools, read/write rule
 app/vault.py       encryption of stored secrets (CONNECTOR_SECRET)
 app/connectors.py  /admin/connectors (admins) and /api/connectors: AI services, encrypted keys
 app/bot.py         the voice pipeline per session
+app/problems.py    a failing AI service, told to the user: which one, why, and when it works again
+app/turns.py       whose turn it is: ignoring noise and background voices, waiting out a pause mid-sentence
 app/tools/         actions the assistant can take
 app/db.py          users, login sessions, agents, connectors
 app/auth.py        /auth/login, /auth/logout, /auth/me (GET, PATCH)

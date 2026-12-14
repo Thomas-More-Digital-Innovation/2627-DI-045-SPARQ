@@ -6,9 +6,14 @@ from pipecat.transcriptions.language import Language
 # Added to every agent's system prompt: the reply is spoken, and tools are real.
 # (There is no default prompt: users always talk to an agent, with the prompt they wrote.)
 VOICE_RULES = (
-    "Your replies are spoken aloud: keep them short and conversational, and do not "
-    "use markdown, lists or emoji. Use the available tools when they help, and never "
-    "claim to have done something that no tool has done."
+    "You are in a spoken conversation: talk the way a friendly person talks, not the way "
+    "text reads. Mostly one or two short sentences, then let the other person speak; ask "
+    "one question at a time. Use everyday words and contractions, and react naturally to "
+    "what was said. Say numbers, dates and times the way people say them aloud (half past "
+    "three, not 15:30), and never read out links, codes or long lists: pick the two or three "
+    "that matter and offer the rest. No markdown, lists or emoji. If you didn't catch "
+    "something, say so briefly and ask again. Use the available tools when they help, and "
+    "never claim to have done something that no tool has done."
 )
 
 

@@ -12,6 +12,7 @@ services:
     ports: ["127.0.0.1:11434:11434"]
     environment:
       OLLAMA_KEEP_ALIVE: -1 # keep the model loaded (default: unload after 5 minutes)
+      OLLAMA_MAX_LOADED_MODELS: 1 # two at once don't fit in Docker's memory: the model gets killed
     volumes: [ollama:/root/.ollama]
     healthcheck:
       test: ["CMD", "ollama", "list"]
@@ -19,12 +20,12 @@ services:
       retries: 12
     security_opt: ["no-new-privileges:true"]
 
-  # Downloads the model once, then exits. Keep in sync with LLM_MODEL (default qwen2.5:3b).
+  # Downloads the model once, then exits. Keep in sync with the Ollama default model in backend/app/providers.py (qwen3.5:9b).
   llm-pull:
     image: ollama/ollama:latest
     environment:
       OLLAMA_HOST: http://llm:11434
-    command: ["pull", "qwen2.5:3b"]
+    command: ["pull", "qwen3.5:9b"]
     depends_on:
       llm: { condition: service_healthy }
     security_opt: ["no-new-privileges:true"]

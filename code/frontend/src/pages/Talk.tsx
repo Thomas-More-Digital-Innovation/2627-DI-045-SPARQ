@@ -18,6 +18,7 @@ import { iconButton, primaryButton } from "../components/ui";
 import { useT } from "../i18n";
 import { CONNECTOR_KINDS, fetchMe, listConnectorNames, listExpiring, type Agent, type Expiring } from "../lib/api";
 import { client, connect } from "../lib/pipecat";
+import { isProblem, problemText } from "../lib/problem";
 import { useAgentChoice } from "../stores/agent";
 import { useAuth } from "../stores/auth";
 
@@ -42,6 +43,12 @@ export function Talk() {
 
   // A dropped connection is reported here too, not only a failed start.
   useRTVIClientEvent(RTVIEvent.Error, () => setError(t.talk.dropped));
+  // An AI service that fails (a limit, a key, not running): which one, and what to do about it.
+  useRTVIClientEvent(RTVIEvent.ServerMessage, (data: unknown) => {
+    if (isProblem(data)) setError(problemText(t.talk.problems, data));
+  });
+  // It works again.
+  useRTVIClientEvent(RTVIEvent.BotStartedSpeaking, () => setError(null));
 
   async function start() {
     setError(null);
@@ -292,7 +299,7 @@ function VoiceBar(props: {
     <div className="fixed inset-x-0 bottom-[calc(3.75rem+max(0.5rem,env(safe-area-inset-bottom)))] bg-gradient-to-t md:bottom-0 from-canvas via-canvas/90 to-transparent px-5 pt-10 pb-6">
       <div className="mx-auto flex max-w-md flex-col items-center gap-3">
         {error && (
-          <p role="alert" className="text-sm text-flame">
+          <p role="alert" className="rounded-2xl bg-white px-4 py-3 text-center text-sm text-flame shadow-sm ring-1 ring-flame/30 ring-inset">
             {error}
           </p>
         )}
@@ -345,6 +352,10 @@ function useVoice() {
   useRTVIClientEvent(RTVIEvent.BotStartedSpeaking, () => setTurn("bot"));
   useRTVIClientEvent(RTVIEvent.BotStoppedSpeaking, () => setTurn("idle"));
   useRTVIClientEvent(RTVIEvent.Disconnected, () => setTurn("idle"));
+  // No answer is coming: don't keep "thinking".
+  useRTVIClientEvent(RTVIEvent.ServerMessage, (data: unknown) => {
+    if (isProblem(data)) setTurn("idle");
+  });
   useRTVIClientEvent(RTVIEvent.ClientUserAudioLevel, setUserLevel);
   useRTVIClientEvent(RTVIEvent.ClientBotAudioLevel, (level) => setBotLevel(level));
 

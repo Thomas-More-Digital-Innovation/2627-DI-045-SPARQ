@@ -31,6 +31,7 @@ from sqlalchemy import select
 from app.apps import access_token, admin_key
 from app.db import App, AppLogin, Session
 from app.integrations import INTEGRATIONS, Tool
+from app.turns import is_waiting
 
 CONNECT_TIMEOUT = 20  # seconds per app, at the start of a session
 MAX_RESULT = 20_000  # characters of a tool result given to the LLM
@@ -241,8 +242,10 @@ class AppTools:
         self._warn_expired(app)
 
     def _user_turns(self) -> int:
+        # A sentence the agent waited for ("wait...", "yes, do it") arrives in parts: one answer.
         messages = self.context.get_messages() if self.context else []
-        return sum(1 for m in messages if isinstance(m, dict) and m.get("role") == "user")
+        return sum(1 for before, m in zip([None, *messages], messages)
+                   if isinstance(m, dict) and m.get("role") == "user" and not is_waiting(before))
 
     def _handler(self, app: App, tool: Tool, token: str | None, key: str | None, ask: bool):
         proposed: dict[str, int] = {}  # arguments -> user turns when the agent last proposed them
