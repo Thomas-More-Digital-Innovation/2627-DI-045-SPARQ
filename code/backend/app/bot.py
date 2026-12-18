@@ -18,6 +18,7 @@ from pipecat.audio.vad.vad_analyzer import VADParams
 from pipecat.frames.frames import LLMContextFrame, LLMRunFrame, LLMTextFrame
 from pipecat.observers.user_bot_latency_observer import UserBotLatencyObserver
 from pipecat.pipeline.pipeline import Pipeline
+import pipecat.processors.frameworks.rtvi.models as RTVI
 from pipecat.pipeline.worker import PipelineParams, PipelineWorker
 from pipecat.processors.aggregators.llm_context import LLMContext
 from pipecat.processors.aggregators.llm_response_universal import (
@@ -195,9 +196,13 @@ async def run_session(runner_args: RunnerArguments, http: aiohttp.ClientSession)
     apps = AppTools(user.get("id"), agent.get("apps") or [])
     await apps.open()
     try:
-        await converse(runner_args, transport, services, language, agent, http, apps)
+        user_id, conversation, context = await converse(runner_args, transport, services, language, agent, http, apps)
     finally:
-        await apps.close()
+        await apps.close()  # not kept open while the conversation waits for a next session
+    # The session has ended; what was said is summarised (by the summary LLM), then forgotten.
+    # Unless the user comes back to this agent in time (a call, a chat): then that session goes on with it.
+    if await handover.ended(user_id, conversation, context.get_messages()):
+        await summarise_and_save(context, language, http, user_id, agent, conversation.started_at)
 
 
 async def converse(runner_args, transport, services, language, agent, http, apps):
@@ -222,13 +227,15 @@ async def converse(runner_args, transport, services, language, agent, http, apps
         greeting += f" The user's first name is {name}."
     if history:
         greeting = (
-            "The user switched from the chat to a call, in the same conversation. Don't introduce yourself "
-            "and don't repeat what was said: in one short sentence, say you're on the line and pick up where "
-            f"you were. Speak {language_name(language)}."
+            "The user now calls you, in the same conversation as before (the messages above). Don't introduce "
+            "yourself and don't repeat what was said: in one short sentence, say you're on the line and pick up "
+            f"where you were. Speak {language_name(language)}."
         )
 
     @worker.rtvi.event_handler("on_client_ready")
     async def on_client_ready(rtvi):
+        # Whether the agent still knows the earlier messages: the app shows a new conversation if not.
+        await rtvi.push_transport_message(RTVI.ServerMessage(data={"type": "session", "continued": bool(history)}))
         if chat:
             return  # the user writes first
         timer.start()
@@ -244,7 +251,4 @@ async def converse(runner_args, transport, services, language, agent, http, apps
         await runner.run()
     finally:
         timer.stop()
-    # The pipeline has stopped; what was said is summarised (by the summary LLM), then forgotten.
-    # Unless the user switched between calling and chatting: then the next session goes on with it.
-    if await handover.ended(user_id, conversation, context.get_messages()):
-        await summarise_and_save(context, language, http, user_id, agent, conversation.started_at)
+    return user_id, conversation, context

@@ -91,14 +91,15 @@ export function Layout() {
       </header>
 
       {/* pb: room for the tab bar on phones. */}
-      <main className={`flex flex-1 flex-col ${user ? "pb-20 md:pb-0" : ""}`}>
+      <main className={`flex flex-1 flex-col ${user ? "pb-20 md:pb-0 [body:has([data-composer]:focus-within)_&]:pb-0" : ""}`}>
         <Outlet />
       </main>
 
       {user && (
         <nav
           aria-label={t.header.menu}
-          className="fixed inset-x-0 bottom-0 z-20 flex border-t border-line bg-white/90 px-2 pb-[max(0.5rem,env(safe-area-inset-bottom))] backdrop-blur-md md:hidden"
+          // Hidden while you type a message: the box then sits right above the keyboard.
+          className="fixed inset-x-0 bottom-0 z-20 flex border-t border-line bg-white/90 px-2 pb-[max(0.5rem,env(safe-area-inset-bottom))] backdrop-blur-md md:hidden [body:has([data-composer]:focus-within)_&]:hidden"
         >
           {links.map(({ to, label, icon: Icon, end }) => (
             <NavLink key={to} to={to} end={end} className={tabLink}>

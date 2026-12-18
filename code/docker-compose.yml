@@ -37,6 +37,9 @@ services:
     restart: unless-stopped
     image: coturn/coturn:4.6-alpine
     network_mode: service:backend
+    # It uses the backend's network: a new backend container needs a new turn container too.
+    depends_on:
+      backend: { condition: service_started, restart: true }
     # Fixed credential: fine only while port 3478 stays on 127.0.0.1.
     command: >-
       -n --log-file=stdout --lt-cred-mech --fingerprint --realm=sparq
