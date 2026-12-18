@@ -2,7 +2,7 @@ import { createBrowserRouter, redirect } from "react-router";
 
 import { Layout } from "./components/Layout";
 import {
-  fetchMe, getAppKinds, getCatalog, getSummaryChoice, listAgents, listApps, listMyApps, listConnectorNames, listConnectors, listConversations, listUsers,
+  fetchMe, getAppKinds, getCatalog, getSummaryChoice, getUsage, listAgents, listApps, listMyApps, listConnectorNames, listConnectors, listConversations, listUsers,
 } from "./lib/api";
 import { Agents, AgentsError } from "./pages/Agents";
 import { Conversations, ConversationsError } from "./pages/Conversations";
@@ -11,6 +11,7 @@ import { NotFound } from "./pages/NotFound";
 import { Apps, AppsError } from "./pages/manage/Apps";
 import { Connectors, ConnectorsError } from "./pages/manage/Connectors";
 import { Manage } from "./pages/manage/Manage";
+import { PERIODS, Usage, UsageError } from "./pages/manage/Usage";
 import { Users, UsersError } from "./pages/manage/Users";
 import { Settings } from "./pages/Settings";
 import { Talk } from "./pages/Talk";
@@ -57,7 +58,16 @@ export const router = createBrowserRouter([
         // The backend checks too; this only keeps non-admins out of the screens.
         loader: async () => ((await currentUser())?.is_admin ? null : redirect("/")),
         children: [
-          { index: true, loader: () => redirect("users") },
+          { index: true, loader: () => redirect("usage") },
+          {
+            path: "usage",
+            Component: Usage,
+            loader: ({ request }) => {
+              const days = Number(new URL(request.url).searchParams.get("days"));
+              return getUsage(PERIODS.includes(days) ? days : 30);
+            },
+            ErrorBoundary: UsageError,
+          },
           {
             path: "users",
             Component: Users,

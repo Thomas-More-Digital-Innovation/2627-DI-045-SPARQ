@@ -3,7 +3,7 @@
 import os
 from datetime import date, datetime
 
-from sqlalchemy import JSON, ForeignKey, Index, LargeBinary, String, Text, create_engine, func, inspect, text
+from sqlalchemy import JSON, BigInteger, ForeignKey, Index, LargeBinary, String, Text, create_engine, func, inspect, text
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, relationship, sessionmaker
 
 engine = create_engine(
@@ -104,6 +104,24 @@ class AppLogin(Base):
     expires_on: Mapped[date | None]  # a token the user entered: when it stops working, if they know (app.expiry)
 
 
+class Usage(Base):
+    """What was used on one day, added up (app.usage): no users, no conversations."""
+
+    __tablename__ = "usage"
+
+    day: Mapped[date] = mapped_column(primary_key=True)
+    # Whose it was; 0: nobody's, or counted before this column. No foreign key: when a user is
+    # deleted, the totals stay.
+    user_id: Mapped[int] = mapped_column(primary_key=True, server_default="0")
+    kind: Mapped[str] = mapped_column(String(10), primary_key=True)  # llm, summary, stt, tts, call or chat
+    provider: Mapped[str] = mapped_column(String(40), primary_key=True)  # "" for call and chat
+    model: Mapped[str] = mapped_column(String(200), primary_key=True)
+    input_tokens: Mapped[int] = mapped_column(BigInteger, default=0)  # including cached_tokens
+    cached_tokens: Mapped[int] = mapped_column(BigInteger, default=0)
+    output_tokens: Mapped[int] = mapped_column(BigInteger, default=0)
+    amount: Mapped[float] = mapped_column(default=0)  # stt, call: seconds; tts: characters; chat: messages
+
+
 class Setting(Base):
     """App-wide settings by key, e.g. "summary": which LLM connector and model summarise."""
 
@@ -181,6 +199,12 @@ def init_db() -> bool:
         db.execute(text("ALTER TABLE agents ADD COLUMN IF NOT EXISTS role VARCHAR(80)"))
         db.execute(text("ALTER TABLE agents ADD COLUMN IF NOT EXISTS models JSON"))
         db.execute(text("ALTER TABLE connectors ADD COLUMN IF NOT EXISTS models JSON"))
+        if not db.scalar(text(
+            "SELECT 1 FROM information_schema.columns WHERE table_name = 'usage' AND column_name = 'user_id'"
+        )):  # usage was counted per day only: now per user too
+            db.execute(text("ALTER TABLE usage ADD COLUMN user_id INTEGER NOT NULL DEFAULT 0"))
+            db.execute(text("ALTER TABLE usage DROP CONSTRAINT usage_pkey"))
+            db.execute(text("ALTER TABLE usage ADD PRIMARY KEY (day, user_id, kind, provider, model)"))
         db.execute(text("ALTER TABLE agents DROP COLUMN IF EXISTS voices"))  # now one voice
         db.execute(text("ALTER TABLE agents ADD COLUMN IF NOT EXISTS voice VARCHAR(200)"))
         db.execute(text("ALTER TABLE agents ADD COLUMN IF NOT EXISTS apps JSON"))

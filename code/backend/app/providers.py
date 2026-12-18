@@ -156,9 +156,17 @@ def _given(**values):
     return {name: value for name, value in values.items() if value is not None}
 
 
+def model_name(kind: str, settings: Settings) -> str | None:
+    """None: the provider's own default, or it has no models."""
+    p = PROVIDERS[kind][settings.provider]
+    return (settings.model or p.default_model) if p.model else None
+
+
 def create(kind: str, settings: Settings, language: str, http: aiohttp.ClientSession,
-           system_prompt: str | None = None, rules: str = VOICE_RULES):
-    """Build the Pipecat service for one session. Imported here: only what is used is loaded."""
+           system_prompt: str | None = None, rules: str = VOICE_RULES,
+           max_tokens: int | None = None, meter=None):
+    """Build the Pipecat service for one session. Imported here: only what is used is loaded.
+    meter: counts what the service uses (app.usage.Meter)."""
     p = PROVIDERS[kind][settings.provider]
     module, cls = p.service.split(":")
     Service = getattr(importlib.import_module(f"pipecat.services.{module}"), cls)
@@ -170,12 +178,15 @@ def create(kind: str, settings: Settings, language: str, http: aiohttp.ClientSes
         options["api_key"] = settings.api_key
     if p.url and (url := settings.url or p.default_url):
         options[p.url] = url
+    if meter:
+        options["metrics"] = meter(settings.provider, model_name(kind, settings))
     if p.http:
         options["aiohttp_session"] = http
 
-    model = (settings.model or p.default_model) if p.model else None
+    model = model_name(kind, settings)
     values = {"model": model, "extra": _extra(p, model) if kind == "llm" else None}
     if kind == "llm":
+        values["max_tokens"] = max_tokens
         values["system_instruction"] = (
             f"{system_prompt}\n\n{rules}\n\n"
             f"Always speak {language_name(language)}, also when instructions are in another language."

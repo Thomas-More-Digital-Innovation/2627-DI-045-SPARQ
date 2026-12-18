@@ -13,6 +13,7 @@ export const TrashIcon = (p: P) => <Icon {...p} d="M4 7h16M10 11v6M14 11v6M6 7l1
 export const PencilIcon = (p: P) => <Icon {...p} d="M4 20h4L19 9l-4-4L4 16v4zM13.5 6.5l4 4" />;
 export const StarIcon = (p: P) => <Icon {...p} d="m12 4 2.4 5 5.4.7-4 3.7 1 5.4L12 16.2 7.2 18.8l1-5.4-4-3.7 5.4-.7L12 4z" />;
 export const LogoutIcon = (p: P) => <Icon {...p} d="M15 4h3a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2h-3M10 8l-4 4 4 4M6 12h10" />;
+export const ChartIcon = (p: P) => <Icon {...p} d="M4 20h16M7 16v-5M12 16V5M17 16V9" />;
 export const CalendarIcon = (p: P) => <Icon {...p} d="M5 6h14a1 1 0 0 1 1 1v12a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1zM4 10h16M8 3v4M16 3v4" />;
 export const BoardIcon = (p: P) => <Icon {...p} d="M5 4h14a1 1 0 0 1 1 1v14a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V5a1 1 0 0 1 1-1zM8 8v8M12 8v4M16 8v6" />;
 export const HomeIcon = (p: P) => <Icon {...p} d="M4 11 12 4l8 7M6 9.5V20h12V9.5M10 20v-5h4v5" />;

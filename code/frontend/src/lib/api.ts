@@ -214,6 +214,28 @@ export const getSummaryChoice = () => send<SummaryChoice>("GET", "/admin/connect
 export const setSummaryChoice = (choice: SummaryChoice) => send<SummaryChoice>("PUT", "/admin/connectors/summary", choice);
 export const deleteConnector = (id: number) => send<void>("DELETE", `/admin/connectors/${id}`);
 
+// --- Usage (admins) ---------------------------------------------------------------
+
+type Tokens = { input_tokens: number; output_tokens: number };
+
+/** What was used. "summary": the LLM too, for the summaries after a conversation. */
+export interface UsageTotals {
+  llm: Tokens;
+  summary: Tokens;
+  stt_seconds: number; // audio listened to
+  tts_characters: number; // text spoken
+  call_seconds: number;
+  messages: number; // typed by users in a chat
+}
+
+export type UsageDay = UsageTotals & { day: string }; // YYYY-MM-DD
+
+/** user_id 0: not known (counted before usage was counted per user). name null: deleted since. */
+export type UserUsage = UsageTotals & { user_id: number; name: string | null; email: string | null };
+
+/** days: every day of the period, today last. users: the period's totals, per user. */
+export const getUsage = (days: number) => send<{ days: UsageDay[]; users: UserUsage[] }>("GET", `/admin/usage?days=${days}`);
+
 // --- App connectors (MCP) ---------------------------------------------------------
 
 /** token/oauth: each user their own; shared: one login the admin sets, for everyone. */

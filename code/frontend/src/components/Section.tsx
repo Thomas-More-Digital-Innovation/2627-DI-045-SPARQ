@@ -13,8 +13,8 @@ export function Section({ title, tabs }: {
   return (
     <section className="mx-auto w-full max-w-4xl px-5 pt-8 pb-20 sm:pt-12">
       <PageTitle title={title} />
-      {/* They scroll sideways on narrow phones instead of wrapping. */}
-      <nav className="-mx-5 -mt-3 mb-8 flex gap-5 overflow-x-auto border-b border-line px-5 sm:mx-0 sm:gap-6 sm:px-0 [scrollbar-width:none]">
+      {/* On narrow phones they go on to a second line. */}
+      <nav className="-mt-3 mb-8 flex flex-wrap gap-x-5 border-b border-line sm:gap-x-6">
         {tabs.map((tab) => (
           <NavLink
             key={tab.to}

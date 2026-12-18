@@ -220,7 +220,7 @@ function SharePanel({ agent, onDone }: { agent: Agent; onDone: () => void }) {
           {t.everyone}
         </label>
       </div>
-      <ul className="max-h-64 overflow-y-auto rounded-xl border border-line bg-white p-1">
+      <ul className="rounded-xl border border-line bg-white p-1">
         {users === null && !error && <li className="px-3 py-2 text-sm text-muted">…</li>}
         {shown.map((u) => (
           <li key={u.id}>
@@ -444,7 +444,7 @@ function AppChoice({ apps, chosen }: { apps: MyApp[]; chosen: number[] }) {
           <SearchInput value={query} onChange={setQuery} label={t.searchApps} />
         </div>
       )}
-      <div className="grid max-h-80 gap-1.5 overflow-y-auto sm:grid-cols-2">
+      <div className="grid gap-1.5 sm:grid-cols-2">
         {apps.map((a) => (
           <label key={a.id}
             className={`${matches(query, a.name) ? "flex" : "hidden"} cursor-pointer items-center gap-3 rounded-xl border border-line bg-white p-2 pr-3 text-sm transition hover:bg-field has-checked:border-lavender-deep/40 has-checked:bg-lavender-soft`}>

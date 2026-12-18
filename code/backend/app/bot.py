@@ -8,6 +8,7 @@ import asyncio
 import os
 import sys
 from datetime import datetime
+from functools import partial
 
 import aiohttp
 from loguru import logger
@@ -39,6 +40,7 @@ from app.problems import ProblemReporter
 from app.providers import KINDS, PROVIDERS, Settings, create
 from app.tools import TOOLS
 from app.turns import turn_settings
+from app.usage import CallTimer, MessageCounter, Meter
 
 
 # When a voice is heard (Silero VAD, after RNNoise removed background noise); whose turn it is,
@@ -61,11 +63,12 @@ def build_worker(
     http: aiohttp.ClientSession,
     apps: AppTools,
     history: list,
+    user_id: int | None,
 ) -> tuple[PipelineWorker, LLMContext]:
     """Assemble the voice pipeline for one session."""
     context = LLMContext(messages=history, tools=[*TOOLS, *apps.schemas])
     apps.context = context
-    stt = create("stt", services["stt"], language, http)
+    stt = create("stt", services["stt"], language, http, meter=partial(Meter, "stt", user_id))
     user_aggregator, assistant_aggregator = LLMContextAggregatorPair(
         context,
         user_params=LLMUserAggregatorParams(
@@ -73,7 +76,8 @@ def build_worker(
             **turn_settings(stt, language, PROVIDERS["llm"][services["llm"].provider].judges_turns),
         ),
     )
-    llm = create("llm", services["llm"], language, http, session_prompt(agent, apps))
+    llm = create("llm", services["llm"], language, http, session_prompt(agent, apps),
+                 meter=partial(Meter, "llm", user_id))
     apps.register(llm)
     pipeline = Pipeline(
         [
@@ -81,7 +85,7 @@ def build_worker(
             stt,
             user_aggregator,
             llm,
-            create("tts", services["tts"], language, http),
+            create("tts", services["tts"], language, http, meter=partial(Meter, "tts", user_id)),
             transport.output(),
             assistant_aggregator,
         ]
@@ -95,7 +99,7 @@ def build_worker(
     return worker, context
 
 
-def build_chat(transport, services, language, agent, http, apps, history) -> tuple[PipelineWorker, LLMContext]:
+def build_chat(transport, services, language, agent, http, apps, history, user_id) -> tuple[PipelineWorker, LLMContext]:
     """A chat: only the LLM and the agent's apps, no STT or TTS. The browser sends each message
     (RTVI send-text) and gets the reply as the LLM writes it, over the connection's data channel."""
     context = LLMContext(messages=history, tools=[*TOOLS, *apps.schemas])
@@ -104,10 +108,13 @@ def build_chat(transport, services, language, agent, http, apps, history) -> tup
     user_aggregator, assistant_aggregator = LLMContextAggregatorPair(
         context, user_params=LLMUserAggregatorParams(user_turn_strategies=ExternalUserTurnStrategies()),
     )
-    llm = create("llm", services["llm"], language, http, session_prompt(agent, apps), CHAT_RULES)
+    llm = create("llm", services["llm"], language, http, session_prompt(agent, apps), CHAT_RULES,
+                 meter=partial(Meter, "llm", user_id))
     apps.register(llm)
     worker = PipelineWorker(
         Pipeline([transport.input(), user_aggregator, llm, transport.output(), assistant_aggregator]),
+        params=PipelineParams(enable_usage_metrics=True),  # the tokens used (app.usage)
+        observers=[MessageCounter(user_id)],
         rtvi_processor=ProblemReporter(services),
         idle_timeout_secs=CHAT_IDLE,
         idle_timeout_frames=(LLMContextFrame, LLMTextFrame),
@@ -199,7 +206,8 @@ async def converse(runner_args, transport, services, language, agent, http, apps
     conversation = await handover.begin(user_id, agent.get("id"), now(), runner_args.body.get("continue") is True)
     history = conversation.messages
     worker, context = (build_chat if chat else build_worker)(
-        transport, services, language, agent, http, apps, [*history])
+        transport, services, language, agent, http, apps, [*history], user_id)
+    timer = CallTimer(user_id)
     runner = WorkerRunner(handle_sigint=runner_args.handle_sigint)
     await runner.add_workers(worker)
 
@@ -223,6 +231,7 @@ async def converse(runner_args, transport, services, language, agent, http, apps
     async def on_client_ready(rtvi):
         if chat:
             return  # the user writes first
+        timer.start()
         context.add_message({"role": "developer", "content": greeting})
         await worker.queue_frames([LLMRunFrame()])
 
@@ -231,7 +240,10 @@ async def converse(runner_args, transport, services, language, agent, http, apps
         logger.info("Client disconnected")
         await runner.cancel()
 
-    await runner.run()
+    try:
+        await runner.run()
+    finally:
+        timer.stop()
     # The pipeline has stopped; what was said is summarised (by the summary LLM), then forgotten.
     # Unless the user switched between calling and chatting: then the next session goes on with it.
     if await handover.ended(user_id, conversation, context.get_messages()):
